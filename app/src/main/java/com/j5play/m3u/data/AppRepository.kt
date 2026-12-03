@@ -15,6 +15,7 @@ class AppRepository(context: Context) {
 
     private val storageDir: File = File(context.filesDir, "j5_data").apply { mkdirs() }
     private val bookmarksFile = File(storageDir, "bookmarks.json")
+    private val historyFile = File(storageDir, "history.json")
     private val playlistsFile = File(storageDir, "playlists.json")
     private val channelsFile = File(storageDir, "channels.json")
     private val settingsFile = File(storageDir, "settings.json")
@@ -23,6 +24,9 @@ class AppRepository(context: Context) {
 
     private val _bookmarks = MutableStateFlow<List<BookmarkItem>>(emptyList())
     val bookmarks: StateFlow<List<BookmarkItem>> = _bookmarks.asStateFlow()
+
+    private val _webHistory = MutableStateFlow<List<WebHistoryItem>>(emptyList())
+    val webHistory: StateFlow<List<WebHistoryItem>> = _webHistory.asStateFlow()
 
     private val _playlists = MutableStateFlow<List<M3uPlaylistSource>>(emptyList())
     val playlists: StateFlow<List<M3uPlaylistSource>> = _playlists.asStateFlow()
@@ -61,6 +65,7 @@ class AppRepository(context: Context) {
                 _channels.value = loadedChannels
             }
 
+            _webHistory.value = readHistory()
             _settings.value = readSettings()
         }
     }
@@ -88,6 +93,45 @@ class AppRepository(context: Context) {
             val updated = _bookmarks.value.filterNot { it.id == id }
             _bookmarks.value = updated
             writeBookmarks(updated)
+        }
+    }
+
+    // ---- Web History ----
+
+    fun recordWebHistory(title: String, url: String, desktopMode: Boolean = false) {
+        val cleanUrl = url.trim()
+        if (cleanUrl.isBlank() || cleanUrl.startsWith("about:", ignoreCase = true)) return
+        val cleanTitle = title.trim().ifBlank {
+            cleanUrl.removePrefix("https://").removePrefix("http://").substringBefore('/')
+        }
+        synchronized(lock) {
+            val existingWithoutSameUrl = _webHistory.value.filterNot {
+                it.url.equals(cleanUrl, ignoreCase = true)
+            }
+            val item = WebHistoryItem(
+                title = cleanTitle,
+                url = cleanUrl,
+                desktopMode = desktopMode,
+                visitedAtMillis = System.currentTimeMillis()
+            )
+            val updated = (listOf(item) + existingWithoutSameUrl).take(MAX_HISTORY_ITEMS)
+            _webHistory.value = updated
+            writeHistory(updated)
+        }
+    }
+
+    fun deleteHistoryItem(id: String) {
+        synchronized(lock) {
+            val updated = _webHistory.value.filterNot { it.id == id }
+            _webHistory.value = updated
+            writeHistory(updated)
+        }
+    }
+
+    fun clearWebHistory() {
+        synchronized(lock) {
+            _webHistory.value = emptyList()
+            writeHistory(emptyList())
         }
     }
 
@@ -467,6 +511,8 @@ class AppRepository(context: Context) {
                 webZoomPercent = obj.optInt("webZoomPercent", 120).coerceIn(75, 200),
                 defaultDesktopMode = obj.optBoolean("defaultDesktopMode", false),
                 blockPopups = obj.optBoolean("blockPopups", true),
+                adBlockEnabled = obj.optBoolean("adBlockEnabled", true),
+                autoFullscreenVideo = obj.optBoolean("autoFullscreenVideo", true),
                 lastMode = mode,
                 lastUrl = obj.optString("lastUrl", "https://m.youtube.com"),
                 lastChannelId = obj.optString("lastChannelId").takeIf { it.isNotBlank() },
@@ -483,11 +529,52 @@ class AppRepository(context: Context) {
             put("webZoomPercent", s.webZoomPercent)
             put("defaultDesktopMode", s.defaultDesktopMode)
             put("blockPopups", s.blockPopups)
+            put("adBlockEnabled", s.adBlockEnabled)
+            put("autoFullscreenVideo", s.autoFullscreenVideo)
             put("lastMode", s.lastMode.name)
             put("lastUrl", s.lastUrl)
             put("lastChannelId", s.lastChannelId ?: "")
             put("aspectMode", s.aspectMode.name)
         }
         settingsFile.writeText(obj.toString())
+    }
+
+    private fun readHistory(): List<WebHistoryItem> {
+        if (!historyFile.exists()) return emptyList()
+        return try {
+            val arr = JSONArray(historyFile.readText())
+            (0 until arr.length()).map { idx ->
+                val obj = arr.getJSONObject(idx)
+                WebHistoryItem(
+                    id = obj.optString("id", UUID.randomUUID().toString()),
+                    title = obj.optString("title", "เว็บ"),
+                    url = obj.optString("url", ""),
+                    desktopMode = obj.optBoolean("desktopMode", false),
+                    visitedAtMillis = obj.optLong("visitedAtMillis", System.currentTimeMillis())
+                )
+            }.filter { it.url.isNotBlank() }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun writeHistory(items: List<WebHistoryItem>) {
+        val arr = JSONArray()
+        items.forEach { item ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", item.id)
+                    put("title", item.title)
+                    put("url", item.url)
+                    put("desktopMode", item.desktopMode)
+                    put("visitedAtMillis", item.visitedAtMillis)
+                }
+            )
+        }
+        historyFile.writeText(arr.toString())
+    }
+
+    companion object {
+        private const val MAX_HISTORY_ITEMS = 50
     }
 }

@@ -20,6 +20,7 @@ class CarControlsScreen(carContext: CarContext) : Screen(carContext) {
 
     override fun onGetTemplate(): Template {
         val state = carBridge.state.value
+        val settings = app.repository.settings.value
         val isM3u = state.mode == CarDisplayMode.M3U_PLAYER
 
         val listBuilder = ItemList.Builder()
@@ -35,51 +36,63 @@ class CarControlsScreen(carContext: CarContext) : Screen(carContext) {
             )
             .addItem(
                 Row.Builder()
-                    .setTitle("รีโหลดหน้าเว็บ / เชื่อมต่อสตรีมใหม่")
-                    .addText("รีเฟรชเนื้อหาปัจจุบันบนจอรถ")
+                    .setTitle(if (state.isWebFullscreen) "ออกจากโหมดเต็มจอวิดีโอ" else "ขยายเต็มจอวิดีโอ (YouTube / Web)")
+                    .addText("เต็มจออัตโนมัติ: ${if (settings.autoFullscreenVideo) "เปิดอยู่" else "ปิดอยู่"}")
                     .setOnClickListener {
-                        carBridge.webReload()
+                        carBridge.toggleWebFullscreen()
                         screenManager.popToRoot()
                     }
                     .build()
             )
             .addItem(
                 Row.Builder()
-                    .setTitle("สัดส่วนวิดีโอ M3U: ${state.aspectMode.labelTh}")
-                    .addText("แตะเพื่อสลับ Fit / Zoom / Fill")
+                    .setTitle("ประวัติการเข้าชมล่าสุด (${app.repository.webHistory.value.size})")
+                    .addText("เปิดเว็บหรือคลิป YouTube ที่เคยดู")
+                    .setBrowsable(true)
                     .setOnClickListener {
-                        carBridge.cycleAspectMode()
+                        screenManager.push(HistoryListScreen(carContext))
+                    }
+                    .build()
+            )
+            .addItem(
+                Row.Builder()
+                    .setTitle("ตัวกรองโฆษณาเว็บ: ${if (settings.adBlockEnabled) "เปิด (บล็อกแล้ว ${state.blockedAdsCount})" else "ปิด"}")
+                    .addText("แตะเพื่อเปิด/ปิด ตัวบล็อกโฆษณาเว็บเบื้องต้น")
+                    .setOnClickListener {
+                        val next = !settings.adBlockEnabled
+                        app.repository.updateSettings { it.copy(adBlockEnabled = next) }
+                        carBridge.syncWebPreferences(next, settings.autoFullscreenVideo)
                         invalidate()
                     }
                     .build()
             )
             .addItem(
                 Row.Builder()
-                    .setTitle("ซูมหน้าเว็บเพิ่มขึ้น (+15%)")
-                    .addText("ขนาดปัจจุบัน: ${state.webZoomPercent}%")
+                    .setTitle("ซูมหน้าเว็บ (+15% / ปัจจุบัน ${state.webZoomPercent}%)")
+                    .addText("แตะเพื่อขยายขนาดตัวอักษรบนจอรถ (รีเซ็ตเมื่อเกิน 200%)")
                     .setOnClickListener {
-                        carBridge.adjustZoom(+15)
+                        val delta = if (state.webZoomPercent >= 190) (100 - state.webZoomPercent) else 15
+                        carBridge.adjustZoom(delta)
                         invalidate()
                     }
                     .build()
             )
             .addItem(
                 Row.Builder()
-                    .setTitle("ซูมหน้าเว็บลดลง (-15%)")
-                    .addText("ขนาดปัจจุบัน: ${state.webZoomPercent}%")
-                    .setOnClickListener {
-                        carBridge.adjustZoom(-15)
-                        invalidate()
-                    }
-                    .build()
-            )
-            .addItem(
-                Row.Builder()
-                    .setTitle(if (state.desktopMode) "เปลี่ยนเป็นเว็บโหมดมือถือ (Mobile)" else "เปลี่ยนเป็นเว็บโหมดเดสก์ท็อป (Desktop)")
+                    .setTitle(
+                        if (isM3u) "สัดส่วนวิดีโอ M3U: ${state.aspectMode.labelTh}"
+                        else if (state.desktopMode) "สลับเป็นเว็บโหมดมือถือ (Mobile)"
+                        else "สลับเป็นเว็บโหมดเดสก์ท็อป (Desktop)"
+                    )
                     .addText("สำหรับใช้งานขณะจอดรถ / ชาร์จไฟเท่านั้น")
                     .setOnClickListener {
-                        carBridge.openUrl(state.currentUrl, desktopMode = !state.desktopMode)
-                        screenManager.popToRoot()
+                        if (isM3u) {
+                            carBridge.cycleAspectMode()
+                            invalidate()
+                        } else {
+                            carBridge.openUrl(state.currentUrl, desktopMode = !state.desktopMode)
+                            screenManager.popToRoot()
+                        }
                     }
                     .build()
             )

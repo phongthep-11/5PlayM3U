@@ -27,6 +27,14 @@ data class BookmarkItem(
     val desktopMode: Boolean = false
 )
 
+data class WebHistoryItem(
+    val id: String = UUID.randomUUID().toString(),
+    val title: String,
+    val url: String,
+    val desktopMode: Boolean = false,
+    val visitedAtMillis: Long = System.currentTimeMillis()
+)
+
 data class M3uPlaylistSource(
     val id: String = UUID.randomUUID().toString(),
     val name: String,
@@ -53,6 +61,8 @@ data class AppSettings(
     val webZoomPercent: Int = 120,
     val defaultDesktopMode: Boolean = false,
     val blockPopups: Boolean = true,
+    val adBlockEnabled: Boolean = true,
+    val autoFullscreenVideo: Boolean = true,
     val lastMode: CarDisplayMode = CarDisplayMode.WEB,
     val lastUrl: String = "https://m.youtube.com",
     val lastChannelId: String? = null,
@@ -69,6 +79,8 @@ data class CarRuntimeState(
     val currentChannel: M3uChannel? = null,
     val isLoading: Boolean = false,
     val isPlaying: Boolean = false,
+    val isWebFullscreen: Boolean = false,
+    val blockedAdsCount: Int = 0,
     val aspectMode: VideoAspectMode = VideoAspectMode.FIT,
     val webZoomPercent: Int = 120,
     val canGoBack: Boolean = false,

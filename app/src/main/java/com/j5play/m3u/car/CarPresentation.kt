@@ -13,9 +13,11 @@ import android.view.Display
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -36,10 +38,13 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.j5play.m3u.R
+import com.j5play.m3u.data.AppRepository
 import com.j5play.m3u.data.CarDisplayMode
 import com.j5play.m3u.data.M3uChannel
 import com.j5play.m3u.data.VideoAspectMode
 import com.j5play.m3u.player.CarPlaybackBridge
+import com.j5play.m3u.web.WebAdBlocker
+import java.io.ByteArrayInputStream
 
 /**
  * Secondary display Presentation rendered onto the VirtualDisplay backed by Android Auto's Surface.
@@ -49,6 +54,7 @@ import com.j5play.m3u.player.CarPlaybackBridge
 class CarPresentation(
     outerContext: Context,
     display: Display,
+    private val repository: AppRepository,
     private val carBridge: CarPlaybackBridge,
     private val onStateChangedForTemplate: () -> Unit
 ) : Presentation(outerContext, display, R.style.Theme_J5CarPresentation) {
@@ -72,6 +78,10 @@ class CarPresentation(
 
     private var currentMode: CarDisplayMode = CarDisplayMode.WEB
     private var isReleased: Boolean = false
+    @Volatile
+    private var adBlockEnabled: Boolean = repository.settings.value.adBlockEnabled
+    @Volatile
+    private var autoFullscreenVideo: Boolean = repository.settings.value.autoFullscreenVideo
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -97,7 +107,6 @@ class CarPresentation(
         wv.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
-            databaseEnabled = true
             mediaPlaybackRequiresUserGesture = false
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
             useWideViewPort = true
@@ -111,6 +120,22 @@ class CarPresentation(
             userAgentString = MOBILE_CHROME_UA
         }
 
+        wv.addJavascriptInterface(
+            object {
+                @JavascriptInterface
+                fun onFullscreenChanged(active: Boolean) {
+                    mainHandler.post {
+                        carBridge.updateRuntimeState { it.copy(isWebFullscreen = active) }
+                        if (active) {
+                            showBanner("เต็มจอวิดีโออัตโนมัติ (แตะปุ่มเต็มจอเพื่อออก)", loading = false, autoHide = true)
+                        }
+                        onStateChangedForTemplate()
+                    }
+                }
+            },
+            "J5CarBridge"
+        )
+
         wv.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(
                 view: WebView?,
@@ -122,12 +147,27 @@ class CarPresentation(
                 return scheme != "http" && scheme != "https"
             }
 
+            override fun shouldInterceptRequest(
+                view: WebView?,
+                request: WebResourceRequest?
+            ): WebResourceResponse? {
+                if (adBlockEnabled && request != null) {
+                    val reqUrl = request.url?.toString()
+                    if (WebAdBlocker.shouldBlock(reqUrl, request.isForMainFrame)) {
+                        carBridge.recordBlockedAd()
+                        return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+                    }
+                }
+                return super.shouldInterceptRequest(view, request)
+            }
+
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 val targetUrl = url ?: return
                 carBridge.updateRuntimeState {
                     it.copy(
                         currentUrl = targetUrl,
                         isLoading = true,
+                        isWebFullscreen = false,
                         errorMessage = null,
                         canGoBack = view?.canGoBack() == true
                     )
@@ -136,10 +176,23 @@ class CarPresentation(
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
-                val title = view?.title?.takeIf { it.isNotBlank() } ?: (url ?: "เว็บ")
+                val finalUrl = url ?: carBridge.state.value.currentUrl
+                val title = view?.title?.takeIf { it.isNotBlank() } ?: finalUrl
+                repository.recordWebHistory(
+                    title = title,
+                    url = finalUrl,
+                    desktopMode = carBridge.state.value.desktopMode
+                )
+                view?.evaluateJavascript(
+                    WebAdBlocker.installVideoFullscreenHelperJs(autoFullscreenVideo),
+                    null
+                )
+                if (adBlockEnabled) {
+                    view?.evaluateJavascript(WebAdBlocker.cosmeticAdCleanJs(), null)
+                }
                 carBridge.updateRuntimeState {
                     it.copy(
-                        currentUrl = url ?: it.currentUrl,
+                        currentUrl = finalUrl,
                         currentTitle = title,
                         isLoading = false,
                         canGoBack = view?.canGoBack() == true
@@ -185,6 +238,8 @@ class CarPresentation(
                 }
                 container.visibility = View.VISIBLE
                 webView?.visibility = View.GONE
+                carBridge.updateRuntimeState { it.copy(isWebFullscreen = true) }
+                onStateChangedForTemplate()
             }
 
             override fun onHideCustomView() {
@@ -195,6 +250,7 @@ class CarPresentation(
 
     private fun exitCustomFullscreenView() {
         val container = fullscreenContainer ?: return
+        val wasActive = customFullscreenView != null
         customFullscreenView?.let { container.removeView(it) }
         customFullscreenView = null
         customViewCallback?.onCustomViewHidden()
@@ -202,6 +258,50 @@ class CarPresentation(
         container.visibility = View.GONE
         if (currentMode == CarDisplayMode.WEB) {
             webView?.visibility = View.VISIBLE
+        }
+        if (wasActive) {
+            carBridge.updateRuntimeState { it.copy(isWebFullscreen = false) }
+            onStateChangedForTemplate()
+        }
+    }
+
+    fun updateWebPreferences(adBlock: Boolean, autoFs: Boolean) {
+        adBlockEnabled = adBlock
+        autoFullscreenVideo = autoFs
+        webView?.evaluateJavascript(
+            "window.__j5AutoFsEnabled = ${if (autoFs) "true" else "false"};",
+            null
+        )
+    }
+
+    fun toggleWebFullscreen() {
+        if (isReleased || currentMode != CarDisplayMode.WEB) return
+        if (customFullscreenView != null) {
+            exitCustomFullscreenView()
+            showBanner("ออกจากโหมดเต็มจอ", loading = false, autoHide = true)
+            return
+        }
+        val wv = webView ?: return
+        wv.evaluateJavascript(
+            "(function(){ if(!window.__j5ToggleImmersiveFullscreen){ return 'NO_HELPER'; } return window.__j5ToggleImmersiveFullscreen() ? 'ON' : 'OFF'; })()"
+        ) { raw ->
+            val result = raw?.trim('"') ?: ""
+            when (result) {
+                "ON" -> {
+                    carBridge.updateRuntimeState { it.copy(isWebFullscreen = true) }
+                    showBanner("เต็มจอวิดีโอแล้ว", loading = false, autoHide = true)
+                    onStateChangedForTemplate()
+                }
+                "OFF" -> {
+                    carBridge.updateRuntimeState { it.copy(isWebFullscreen = false) }
+                    showBanner("ออกจากโหมดเต็มจอ", loading = false, autoHide = true)
+                    onStateChangedForTemplate()
+                }
+                else -> {
+                    wv.evaluateJavascript(WebAdBlocker.installVideoFullscreenHelperJs(autoFullscreenVideo), null)
+                    showBanner("ไม่พบวิดีโอบนหน้านี้", loading = false, autoHide = true)
+                }
+            }
         }
     }
 

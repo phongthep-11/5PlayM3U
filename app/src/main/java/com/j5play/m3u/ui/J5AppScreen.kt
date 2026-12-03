@@ -28,11 +28,15 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.FileOpen
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Gamepad
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Link
@@ -42,6 +46,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -95,6 +100,7 @@ import com.j5play.m3u.data.CarDisplayMode
 import com.j5play.m3u.data.CarRuntimeState
 import com.j5play.m3u.data.M3uChannel
 import com.j5play.m3u.data.M3uPlaylistSource
+import com.j5play.m3u.data.WebHistoryItem
 import com.j5play.m3u.updater.AppUpdateManager
 import com.j5play.m3u.updater.ReleaseUpdateInfo
 import com.j5play.m3u.updater.UpdateUiState
@@ -120,6 +126,7 @@ fun J5AppScreen(
     onPickM3uFile: () -> Unit
 ) {
     val bookmarks by viewModel.bookmarks.collectAsState()
+    val webHistory by viewModel.webHistory.collectAsState()
     val playlists by viewModel.playlists.collectAsState()
     val channels by viewModel.channels.collectAsState()
     val settings by viewModel.settings.collectAsState()
@@ -256,11 +263,19 @@ fun J5AppScreen(
                 when (selectedTab) {
                     AppTab.WEB -> WebBookmarksTab(
                         bookmarks = bookmarks,
+                        webHistory = webHistory,
                         defaultDesktopMode = settings.defaultDesktopMode,
-                        onSendUrl = { url, desktop -> viewModel.sendUrlToCar(url, desktop) },
+                        blockedAdsCount = carState.blockedAdsCount,
+                        adBlockEnabled = settings.adBlockEnabled,
+                        onSearchYouTube = { viewModel.searchYouTubeOnCar(it) },
+                        onPreviewYouTubeSearch = { viewModel.previewYouTubeSearch(it) },
+                        onSendUrl = { url, desktop, title -> viewModel.sendUrlToCar(url, desktop, title) },
                         onPreviewUrl = { url, title, desktop -> viewModel.openWebPreview(url, title, desktop) },
                         onAddBookmark = { t, u, c, d -> viewModel.addBookmark(t, u, c, d) },
-                        onDeleteBookmark = { viewModel.deleteBookmark(it) }
+                        onDeleteBookmark = { viewModel.deleteBookmark(it) },
+                        onSaveHistoryBookmark = { viewModel.saveHistoryAsBookmark(it) },
+                        onDeleteHistory = { viewModel.deleteHistoryItem(it) },
+                        onClearHistory = { viewModel.clearWebHistory() }
                     )
 
                     AppTab.M3U -> M3uPlaylistsTab(
@@ -284,6 +299,7 @@ fun J5AppScreen(
                         onForward = { viewModel.carBridge.webForward() },
                         onReload = { viewModel.carBridge.webReload() },
                         onHome = { viewModel.carBridge.webHome() },
+                        onToggleFullscreen = { viewModel.carBridge.toggleWebFullscreen() },
                         onZoomIn = { viewModel.carBridge.adjustZoom(+15) },
                         onZoomOut = { viewModel.carBridge.adjustZoom(-15) },
                         onToggleDesktop = {
@@ -305,7 +321,9 @@ fun J5AppScreen(
                         onSaveHomeUrl = { viewModel.updateHomeUrl(it) },
                         onZoomChanged = { viewModel.updateDefaultZoom(it) },
                         onDesktopChanged = { viewModel.updateDefaultDesktopMode(it) },
-                        onBlockPopupsChanged = { viewModel.updateBlockPopups(it) }
+                        onBlockPopupsChanged = { viewModel.updateBlockPopups(it) },
+                        onAdBlockChanged = { viewModel.updateAdBlockEnabled(it) },
+                        onAutoFullscreenChanged = { viewModel.updateAutoFullscreenVideo(it) }
                     )
                 }
             }
@@ -392,15 +410,25 @@ private fun CarStatusBanner(
 @Composable
 private fun WebBookmarksTab(
     bookmarks: List<BookmarkItem>,
+    webHistory: List<WebHistoryItem>,
     defaultDesktopMode: Boolean,
-    onSendUrl: (String, Boolean) -> Unit,
+    blockedAdsCount: Int,
+    adBlockEnabled: Boolean,
+    onSearchYouTube: (String) -> Unit,
+    onPreviewYouTubeSearch: (String) -> Unit,
+    onSendUrl: (String, Boolean, String?) -> Unit,
     onPreviewUrl: (String, String, Boolean) -> Unit,
     onAddBookmark: (String, String, String, Boolean) -> Unit,
-    onDeleteBookmark: (String) -> Unit
+    onDeleteBookmark: (String) -> Unit,
+    onSaveHistoryBookmark: (WebHistoryItem) -> Unit,
+    onDeleteHistory: (String) -> Unit,
+    onClearHistory: () -> Unit
 ) {
+    var youtubeQuery by remember { mutableStateOf("") }
     var quickUrl by remember { mutableStateOf("https://m.youtube.com") }
     var desktopMode by remember(defaultDesktopMode) { mutableStateOf(defaultDesktopMode) }
     var showAddDialog by remember { mutableStateOf(false) }
+    var showHistorySection by remember { mutableStateOf(false) }
 
     if (showAddDialog) {
         AddBookmarkDialog(
@@ -417,6 +445,83 @@ private fun WebBookmarksTab(
         contentPadding = PaddingValues(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        // YouTube Quick Search Card
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = EvSurface),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "ค้นหา YouTube ส่งขึ้นจอรถ",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = EvCyan
+                        )
+                        if (adBlockEnabled) {
+                            Surface(
+                                color = Color(0xFF0E3346),
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Shield,
+                                        contentDescription = null,
+                                        tint = EvEmerald,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = "AdBlock ($blockedAdsCount)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = EvEmerald
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = youtubeQuery,
+                        onValueChange = { youtubeQuery = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("พิมพ์ชื่อคลิป เพลง หรือช่อง YouTube...") },
+                        singleLine = true,
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) }
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = { onSearchYouTube(youtubeQuery) },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.Cast, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("ค้นหาขึ้นจอรถ")
+                        }
+                        OutlinedButton(onClick = { onPreviewYouTubeSearch(youtubeQuery) }) {
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("พรีวิว")
+                        }
+                    }
+                }
+            }
+        }
+
+        // Direct URL Launcher Card
         item {
             Card(
                 colors = CardDefaults.cardColors(containerColor = EvSurface),
@@ -427,7 +532,7 @@ private fun WebBookmarksTab(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "เปิดเว็บ / YouTube ขึ้นจอรถทันที",
+                        text = "เปิดลิงก์เว็บโดยตรง",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -456,7 +561,7 @@ private fun WebBookmarksTab(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Button(
-                            onClick = { onSendUrl(quickUrl, desktopMode) },
+                            onClick = { onSendUrl(quickUrl, desktopMode, null) },
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(Icons.Rounded.Cast, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -475,6 +580,7 @@ private fun WebBookmarksTab(
             }
         }
 
+        // Switcher between Bookmarks and History
         item {
             Row(
                 modifier = Modifier
@@ -483,68 +589,138 @@ private fun WebBookmarksTab(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = "Bookmarks (${bookmarks.size})",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                FilledTonalButton(onClick = { showAddDialog = true }) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("เพิ่มเว็บ")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = !showHistorySection,
+                        onClick = { showHistorySection = false },
+                        label = { Text("Bookmarks (${bookmarks.size})") }
+                    )
+                    FilterChip(
+                        selected = showHistorySection,
+                        onClick = { showHistorySection = true },
+                        leadingIcon = { Icon(Icons.Rounded.History, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = { Text("ประวัติ (${webHistory.size})") }
+                    )
+                }
+                if (!showHistorySection) {
+                    FilledTonalButton(onClick = { showAddDialog = true }) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("เพิ่ม")
+                    }
+                } else if (webHistory.isNotEmpty()) {
+                    TextButton(onClick = onClearHistory) {
+                        Text("ล้างประวัติ")
+                    }
                 }
             }
         }
 
-        items(bookmarks, key = { it.id }) { bm ->
-            Card(
-                colors = CardDefaults.cardColors(containerColor = EvSurface),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
+        if (!showHistorySection) {
+            items(bookmarks, key = { it.id }) { bm ->
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = EvSurface),
+                    shape = RoundedCornerShape(14.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = bm.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Surface(
+                                    color = EvSurfaceHigh,
+                                    shape = RoundedCornerShape(6.dp)
+                                ) {
+                                    Text(
+                                        text = bm.category,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = EvCyan
+                                    )
+                                }
+                            }
                             Text(
-                                text = bm.title,
+                                text = bm.url,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = EvTextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        IconButton(onClick = { onPreviewUrl(bm.url, bm.title, bm.desktopMode) }) {
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = "พรีวิวบนมือถือ", tint = EvEmerald)
+                        }
+                        IconButton(onClick = { onSendUrl(bm.url, bm.desktopMode, bm.title) }) {
+                            Icon(Icons.Rounded.Cast, contentDescription = "ส่งขึ้นจอรถ", tint = EvCyan)
+                        }
+                        IconButton(onClick = { onDeleteBookmark(bm.id) }) {
+                            Icon(Icons.Rounded.Delete, contentDescription = "ลบ", tint = EvTextSecondary)
+                        }
+                    }
+                }
+            }
+        } else if (webHistory.isEmpty()) {
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = EvSurface),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text(
+                        text = "ยังไม่มีประวัติการเข้าชม เว็บและคลิป YouTube ที่คุณเปิดจะถูกบันทึกไว้อัตโนมัติที่นี่",
+                        modifier = Modifier.padding(16.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = EvTextSecondary
+                    )
+                }
+            }
+        } else {
+            items(webHistory, key = { "hist-${it.id}" }) { hist ->
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = EvSurface),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = hist.title,
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Spacer(Modifier.width(8.dp))
-                            Surface(
-                                color = EvSurfaceHigh,
-                                shape = RoundedCornerShape(6.dp)
-                            ) {
-                                Text(
-                                    text = bm.category,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = EvCyan
-                                )
-                            }
+                            Text(
+                                text = hist.url,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = EvTextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
-                        Text(
-                            text = bm.url,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = EvTextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    IconButton(onClick = { onPreviewUrl(bm.url, bm.title, bm.desktopMode) }) {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = "พรีวิวบนมือถือ", tint = EvEmerald)
-                    }
-                    IconButton(onClick = { onSendUrl(bm.url, bm.desktopMode) }) {
-                        Icon(Icons.Rounded.Cast, contentDescription = "ส่งขึ้นจอรถ", tint = EvCyan)
-                    }
-                    IconButton(onClick = { onDeleteBookmark(bm.id) }) {
-                        Icon(Icons.Rounded.Delete, contentDescription = "ลบ", tint = EvTextSecondary)
+                        IconButton(onClick = { onSaveHistoryBookmark(hist) }) {
+                            Icon(Icons.Rounded.BookmarkAdd, contentDescription = "บันทึกเป็น Bookmark", tint = EvAmber)
+                        }
+                        IconButton(onClick = { onSendUrl(hist.url, hist.desktopMode, hist.title) }) {
+                            Icon(Icons.Rounded.Cast, contentDescription = "ส่งขึ้นจอรถ", tint = EvCyan)
+                        }
+                        IconButton(onClick = { onDeleteHistory(hist.id) }) {
+                            Icon(Icons.Rounded.Delete, contentDescription = "ลบ", tint = EvTextSecondary)
+                        }
                     }
                 }
             }
@@ -930,6 +1106,7 @@ private fun CarRemoteTab(
     onForward: () -> Unit,
     onReload: () -> Unit,
     onHome: () -> Unit,
+    onToggleFullscreen: () -> Unit,
     onZoomIn: () -> Unit,
     onZoomOut: () -> Unit,
     onToggleDesktop: () -> Unit,
@@ -1043,10 +1220,23 @@ private fun CarRemoteTab(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "ควบคุมเบราว์เซอร์เว็บ (Zoom: ${carState.webZoomPercent}%)",
+                    text = "ควบคุมเบราว์เซอร์เว็บ (Zoom: ${carState.webZoomPercent}% • บล็อกโฆษณาแล้ว ${carState.blockedAdsCount})",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
+                Button(
+                    onClick = onToggleFullscreen,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        if (carState.isWebFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                        contentDescription = null
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        if (carState.isWebFullscreen) "ออกจากโหมดเต็มจอวิดีโอ" else "ขยายเต็มจอวิดีโอ (YouTube / Web)"
+                    )
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1111,7 +1301,9 @@ private fun SettingsAndGuideTab(
     onSaveHomeUrl: (String) -> Unit,
     onZoomChanged: (Int) -> Unit,
     onDesktopChanged: (Boolean) -> Unit,
-    onBlockPopupsChanged: (Boolean) -> Unit
+    onBlockPopupsChanged: (Boolean) -> Unit,
+    onAdBlockChanged: (Boolean) -> Unit,
+    onAutoFullscreenChanged: (Boolean) -> Unit
 ) {
     val context = LocalContext.current
     var homeUrlInput by remember(settings.homeUrl) { mutableStateOf(settings.homeUrl) }
@@ -1188,6 +1380,38 @@ private fun SettingsAndGuideTab(
                 ) {
                     Text("บล็อกป๊อปอัป / ลิงก์เด้งออกนอกแอป")
                     Switch(checked = settings.blockPopups, onCheckedChange = onBlockPopupsChanged)
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("เต็มจอวิดีโออัตโนมัติ (YouTube / Web)")
+                        Text(
+                            text = "ขยายคลิปเต็มจอรถอัตโนมัติเมื่อกดเล่นวิดีโอ",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = EvTextSecondary
+                        )
+                    }
+                    Switch(checked = settings.autoFullscreenVideo, onCheckedChange = onAutoFullscreenChanged)
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("ตัวกรองโฆษณาเว็บเบื้องต้น (AdBlock)")
+                        Text(
+                            text = "บล็อกโดเมนโฆษณาและแบนเนอร์กวนใจ (บล็อกแล้ว ${carState.blockedAdsCount})",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = EvTextSecondary
+                        )
+                    }
+                    Switch(checked = settings.adBlockEnabled, onCheckedChange = onAdBlockChanged)
                 }
             }
         }

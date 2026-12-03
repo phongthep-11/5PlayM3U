@@ -2,9 +2,12 @@ package com.j5play.m3u.ui
 
 import android.annotation.SuppressLint
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import com.j5play.m3u.web.WebAdBlocker
+import java.io.ByteArrayInputStream
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -149,6 +152,20 @@ private fun WebPreviewPlayer(target: PreviewTarget.Web) {
                     ): Boolean {
                         val scheme = request?.url?.scheme?.lowercase() ?: return false
                         return scheme != "http" && scheme != "https"
+                    }
+
+                    override fun shouldInterceptRequest(
+                        view: WebView?,
+                        request: WebResourceRequest?
+                    ): WebResourceResponse? {
+                        if (request != null && WebAdBlocker.shouldBlock(request.url?.toString(), request.isForMainFrame)) {
+                            return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+                        }
+                        return super.shouldInterceptRequest(view, request)
+                    }
+
+                    override fun onPageFinished(view: WebView?, url: String?) {
+                        view?.evaluateJavascript(WebAdBlocker.cosmeticAdCleanJs(), null)
                     }
                 }
                 loadUrl(target.url)

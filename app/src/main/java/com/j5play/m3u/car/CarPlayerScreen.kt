@@ -134,6 +134,12 @@ class CarPlayerScreen(carContext: CarContext) : Screen(carContext), DefaultLifec
                     } else {
                         addAction(
                             Action.Builder()
+                                .setIcon(carIcon(R.drawable.ic_car_fullscreen))
+                                .setOnClickListener { carBridge.toggleWebFullscreen() }
+                                .build()
+                        )
+                        addAction(
+                            Action.Builder()
                                 .setIcon(carIcon(R.drawable.ic_car_refresh))
                                 .setOnClickListener { carBridge.webReload() }
                                 .build()

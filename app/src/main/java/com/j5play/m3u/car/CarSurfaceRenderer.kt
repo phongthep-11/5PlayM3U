@@ -107,6 +107,7 @@ class CarSurfaceRenderer(
                 val pres = CarPresentation(
                     outerContext = displayContext,
                     display = display,
+                    repository = repository,
                     carBridge = carBridge,
                     onStateChangedForTemplate = onTemplateInvalidate
                 )
@@ -210,6 +211,11 @@ class CarSurfaceRenderer(
             CarCommand.WebHome -> pres.loadUrl(
                 repository.settings.value.homeUrl,
                 repository.settings.value.defaultDesktopMode
+            )
+            CarCommand.ToggleWebFullscreen -> pres.toggleWebFullscreen()
+            is CarCommand.UpdateWebPreferences -> pres.updateWebPreferences(
+                cmd.adBlockEnabled,
+                cmd.autoFullscreenVideo
             )
             is CarCommand.SetZoom -> pres.applyZoom(cmd.zoomPercent)
             is CarCommand.SetAspectMode -> pres.applyAspectMode(cmd.aspectMode)

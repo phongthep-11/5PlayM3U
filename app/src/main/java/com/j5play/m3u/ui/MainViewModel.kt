@@ -12,9 +12,11 @@ import com.j5play.m3u.data.BookmarkItem
 import com.j5play.m3u.data.CarRuntimeState
 import com.j5play.m3u.data.M3uChannel
 import com.j5play.m3u.data.M3uPlaylistSource
+import com.j5play.m3u.data.WebHistoryItem
 import com.j5play.m3u.updater.AppUpdateManager
 import com.j5play.m3u.updater.ReleaseUpdateInfo
 import com.j5play.m3u.updater.UpdateUiState
+import com.j5play.m3u.web.WebAdBlocker
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -38,6 +40,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val carBridge = app.carBridge
 
     val bookmarks: StateFlow<List<BookmarkItem>> = repository.bookmarks
+    val webHistory: StateFlow<List<WebHistoryItem>> = repository.webHistory
     val playlists: StateFlow<List<M3uPlaylistSource>> = repository.playlists
     val channels: StateFlow<List<M3uChannel>> = repository.channels
     val settings: StateFlow<AppSettings> = repository.settings
@@ -127,20 +130,46 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // ---- Web & Bookmarks ----
+    // ---- Web, YouTube Search, Bookmarks & History ----
 
-    fun sendUrlToCar(url: String, desktopMode: Boolean) {
-        if (url.isBlank()) {
-            notify("กรุณาใส่ลิงก์ URL")
+    fun sendUrlToCar(input: String, desktopMode: Boolean, titleHint: String? = null) {
+        if (input.isBlank()) {
+            notify("กรุณาใส่ลิงก์ URL หรือคำค้นหา")
             return
         }
-        carBridge.openUrl(url, desktopMode)
+        val resolvedUrl = WebAdBlocker.resolveUrlOrYouTubeSearch(input)
+        carBridge.openUrl(resolvedUrl, desktopMode, titleHint = titleHint)
         val status = if (carState.value.isCarConnected) {
-            "ส่งลิงก์ขึ้นจอรถแล้ว"
+            "ส่งขึ้นจอรถแล้ว"
         } else {
-            "ตั้งลิงก์พร้อมเปิดเมื่อเชื่อมต่อจอรถแล้ว"
+            "ตั้งหน้าเว็บพร้อมเปิดเมื่อเชื่อมต่อจอรถแล้ว"
         }
         notify(status)
+    }
+
+    fun searchYouTubeOnCar(query: String) {
+        if (query.isBlank()) {
+            notify("กรุณาพิมพ์คำค้นหา YouTube")
+            return
+        }
+        val url = WebAdBlocker.buildYouTubeSearchUrl(query)
+        carBridge.openUrl(url, desktopMode = false, titleHint = "ค้นหา YouTube: ${query.trim()}")
+        val status = if (carState.value.isCarConnected) {
+            "ค้นหา \"${query.trim()}\" บน YouTube ขึ้นจอรถแล้ว"
+        } else {
+            "เตรียมหน้าค้นหา YouTube พร้อมเปิดบนจอรถแล้ว"
+        }
+        notify(status)
+    }
+
+    fun previewYouTubeSearch(query: String) {
+        if (query.isBlank()) {
+            notify("กรุณาพิมพ์คำค้นหา YouTube")
+            return
+        }
+        val url = WebAdBlocker.buildYouTubeSearchUrl(query)
+        repository.recordWebHistory("ค้นหา YouTube: ${query.trim()}", url, desktopMode = false)
+        _previewTarget.value = PreviewTarget.Web(url, "YouTube: ${query.trim()}", desktopMode = false)
     }
 
     fun addBookmark(title: String, url: String, category: String, desktopMode: Boolean) {
@@ -155,6 +184,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteBookmark(id: String) {
         repository.deleteBookmark(id)
         notify("ลบ Bookmark แล้ว")
+    }
+
+    fun deleteHistoryItem(id: String) {
+        repository.deleteHistoryItem(id)
+    }
+
+    fun clearWebHistory() {
+        repository.clearWebHistory()
+        notify("ล้างประวัติการเข้าชมแล้ว")
+    }
+
+    fun saveHistoryAsBookmark(item: WebHistoryItem) {
+        repository.addBookmark(
+            title = item.title,
+            url = item.url,
+            category = if (item.url.contains("youtube.com", ignoreCase = true)) "วิดีโอ" else "เว็บ",
+            desktopMode = item.desktopMode
+        )
+        notify("บันทึก \"${item.title}\" เป็น Bookmark แล้ว")
     }
 
     // ---- M3U Playlists & Channels ----
@@ -265,15 +313,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         repository.updateSettings { it.copy(blockPopups = enabled) }
     }
 
+    fun updateAdBlockEnabled(enabled: Boolean) {
+        repository.updateSettings { it.copy(adBlockEnabled = enabled) }
+        carBridge.syncWebPreferences(enabled, settings.value.autoFullscreenVideo)
+        notify(if (enabled) "เปิดตัวกรองโฆษณาเว็บแล้ว" else "ปิดตัวกรองโฆษณาเว็บแล้ว")
+    }
+
+    fun updateAutoFullscreenVideo(enabled: Boolean) {
+        repository.updateSettings { it.copy(autoFullscreenVideo = enabled) }
+        carBridge.syncWebPreferences(settings.value.adBlockEnabled, enabled)
+        notify(if (enabled) "เปิดเต็มจอวิดีโออัตโนมัติแล้ว" else "ปิดเต็มจอวิดีโออัตโนมัติแล้ว")
+    }
+
     // ---- Phone Preview ----
 
     fun openWebPreview(url: String, title: String, desktopMode: Boolean) {
         if (url.isBlank()) return
-        val normalized = if (url.startsWith("http://", true) || url.startsWith("https://", true)) {
-            url.trim()
-        } else {
-            "https://${url.trim()}"
-        }
+        val normalized = WebAdBlocker.resolveUrlOrYouTubeSearch(url)
+        repository.recordWebHistory(title.ifBlank { normalized }, normalized, desktopMode)
         _previewTarget.value = PreviewTarget.Web(normalized, title.ifBlank { normalized }, desktopMode)
     }
 

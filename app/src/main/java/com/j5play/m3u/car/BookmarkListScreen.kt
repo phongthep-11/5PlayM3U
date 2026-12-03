@@ -27,14 +27,31 @@ class BookmarkListScreen(
 
     override fun onGetTemplate(): Template {
         val bookmarks = repository.bookmarks.value
+        val historyCount = repository.webHistory.value.size
         val maxItems = resolveMaxListItems()
         val listBuilder = ItemList.Builder()
 
-        if (bookmarks.isEmpty()) {
+        var usedSlots = 0
+        if (pageIndex == 0 && historyCount > 0) {
+            listBuilder.addItem(
+                Row.Builder()
+                    .setTitle("ประวัติการเข้าชมล่าสุด ($historyCount)")
+                    .addText("เปิดเว็บหรือคลิป YouTube ที่เพิ่งดูไป")
+                    .setBrowsable(true)
+                    .setImage(carIcon(R.drawable.ic_car_history))
+                    .setOnClickListener {
+                        screenManager.push(HistoryListScreen(carContext))
+                    }
+                    .build()
+            )
+            usedSlots = 1
+        }
+
+        if (bookmarks.isEmpty() && usedSlots == 0) {
             listBuilder.setNoItemsMessage("ยังไม่มี Bookmark กรุณาเพิ่มลิงก์เว็บในแอปบนมือถือ")
-        } else {
-            val pageSize = (maxItems - 1).coerceAtLeast(1)
-            val start = (pageIndex * pageSize).coerceAtMost(bookmarks.size)
+        } else if (bookmarks.isNotEmpty()) {
+            val pageSize = (maxItems - 1 - usedSlots).coerceAtLeast(1)
+            val start = if (pageIndex == 0) 0 else ((maxItems - 2).coerceAtLeast(1) + (pageIndex - 1) * (maxItems - 1).coerceAtLeast(1)).coerceAtMost(bookmarks.size)
             val end = (start + pageSize).coerceAtMost(bookmarks.size)
 
             for (i in start until end) {
@@ -46,7 +63,7 @@ class BookmarkListScreen(
                         .addText("${bm.category} • $modeTag • ${bm.url.removePrefix("https://").removePrefix("http://")}")
                         .setImage(carIcon(R.drawable.ic_car_web))
                         .setOnClickListener {
-                            carBridge.openUrl(bm.url, bm.desktopMode)
+                            carBridge.openUrl(bm.url, bm.desktopMode, titleHint = bm.title)
                             screenManager.popToRoot()
                         }
                         .build()

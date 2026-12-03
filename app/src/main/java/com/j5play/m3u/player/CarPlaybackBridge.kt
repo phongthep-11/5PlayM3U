@@ -23,8 +23,10 @@ sealed interface CarCommand {
     data object WebForward : CarCommand
     data object WebReload : CarCommand
     data object WebHome : CarCommand
+    data object ToggleWebFullscreen : CarCommand
     data class SetZoom(val zoomPercent: Int) : CarCommand
     data class SetAspectMode(val aspectMode: VideoAspectMode) : CarCommand
+    data class UpdateWebPreferences(val adBlockEnabled: Boolean, val autoFullscreenVideo: Boolean) : CarCommand
     data object SwitchToWeb : CarCommand
     data object SwitchToM3u : CarCommand
 }
@@ -56,7 +58,7 @@ class CarPlaybackBridge(private val repository: AppRepository) {
     )
     val commands: SharedFlow<CarCommand> = _commands.asSharedFlow()
 
-    fun openUrl(url: String, desktopMode: Boolean = _state.value.desktopMode) {
+    fun openUrl(url: String, desktopMode: Boolean = _state.value.desktopMode, titleHint: String? = null) {
         val cleanUrl = M3uNetworkFetcher.normalizeUrl(url)
         repository.updateSettings {
             it.copy(
@@ -64,11 +66,17 @@ class CarPlaybackBridge(private val repository: AppRepository) {
                 lastUrl = cleanUrl
             )
         }
+        repository.recordWebHistory(
+            title = titleHint ?: cleanUrl.removePrefix("https://").removePrefix("http://").substringBefore('/'),
+            url = cleanUrl,
+            desktopMode = desktopMode
+        )
         _state.update {
             it.copy(
                 mode = CarDisplayMode.WEB,
                 currentUrl = cleanUrl,
                 desktopMode = desktopMode,
+                isWebFullscreen = false,
                 errorMessage = null
             )
         }
@@ -122,6 +130,18 @@ class CarPlaybackBridge(private val repository: AppRepository) {
     fun webHome() {
         val home = repository.settings.value.homeUrl
         openUrl(home, repository.settings.value.defaultDesktopMode)
+    }
+
+    fun toggleWebFullscreen() {
+        _commands.tryEmit(CarCommand.ToggleWebFullscreen)
+    }
+
+    fun syncWebPreferences(adBlockEnabled: Boolean, autoFullscreenVideo: Boolean) {
+        _commands.tryEmit(CarCommand.UpdateWebPreferences(adBlockEnabled, autoFullscreenVideo))
+    }
+
+    fun recordBlockedAd() {
+        _state.update { it.copy(blockedAdsCount = it.blockedAdsCount + 1) }
     }
 
     fun adjustZoom(delta: Int) {
