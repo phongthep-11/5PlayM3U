@@ -13,6 +13,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
 
 data class ReleaseUpdateInfo(
     val tagName: String,
@@ -174,6 +175,10 @@ object AppUpdateManager {
         }
     }
 
+    internal fun isHttpsUrl(url: String?): Boolean {
+        return !url.isNullOrBlank() && url.trim().startsWith("https://", ignoreCase = true)
+    }
+
     suspend fun downloadApk(
         context: Context,
         info: ReleaseUpdateInfo,
@@ -183,7 +188,13 @@ object AppUpdateManager {
             ?: return@withContext Result.failure(
                 IllegalStateException("Release นี้ยังไม่มีไฟล์ .apk แนบมาด้วย")
             )
+        if (!isHttpsUrl(initialUrl)) {
+            return@withContext Result.failure(
+                IllegalStateException("ปฏิเสธลิงก์ดาวน์โหลดที่ไม่ใช่ HTTPS เพื่อความปลอดภัย")
+            )
+        }
 
+        var targetFile: File? = null
         try {
             val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
             // Remove older cached APKs
@@ -195,11 +206,19 @@ object AppUpdateManager {
 
             val safeName = (info.apkFileName ?: "J5PlayM3U-${info.versionName}.apk")
                 .replace(Regex("[^a-zA-Z0-9._-]"), "_")
-            val targetFile = File(updatesDir, safeName)
+            val destFile = File(updatesDir, safeName)
+            targetFile = destFile
 
             var currentUrl = initialUrl
             var redirects = 0
             while (redirects < MAX_REDIRECTS) {
+                if (!isHttpsUrl(currentUrl)) {
+                    destFile.delete()
+                    return@withContext Result.failure(
+                        IllegalStateException("ปฏิเสธ Redirect ไปยังลิงก์ที่ไม่ใช่ HTTPS")
+                    )
+                }
+
                 val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
                     instanceFollowRedirects = false
                     connectTimeout = CONNECT_TIMEOUT_MS
@@ -221,6 +240,7 @@ object AppUpdateManager {
                     }
 
                     if (code !in 200..299) {
+                        destFile.delete()
                         return@withContext Result.failure(
                             IllegalStateException("ดาวน์โหลด APK ไม่สำเร็จ (HTTP $code)")
                         )
@@ -231,7 +251,7 @@ object AppUpdateManager {
                     var lastReported = -1
 
                     BufferedInputStream(conn.inputStream).use { input ->
-                        FileOutputStream(targetFile).use { output ->
+                        FileOutputStream(destFile).use { output ->
                             val buffer = ByteArray(16 * 1024)
                             while (true) {
                                 val read = input.read(buffer)
@@ -250,15 +270,24 @@ object AppUpdateManager {
                         }
                     }
 
+                    if (downloaded <= 0L || (totalBytes > 0L && downloaded != totalBytes)) {
+                        destFile.delete()
+                        return@withContext Result.failure(
+                            IllegalStateException("ไฟล์อัปเดตดาวน์โหลดไม่สมบูรณ์ กรุณาลองใหม่อีกครั้ง")
+                        )
+                    }
+
                     onProgress(100)
-                    return@withContext Result.success(targetFile)
+                    return@withContext Result.success(destFile)
                 } finally {
                     conn.disconnect()
                 }
             }
 
+            destFile.delete()
             Result.failure(IllegalStateException("ดาวน์โหลด APK ล้มเหลว: Redirect หลายชั้นเกินไป"))
         } catch (e: Exception) {
+            targetFile?.delete()
             Result.failure(
                 IllegalStateException(
                     "ดาวน์โหลดไฟล์อัปเดตไม่สำเร็จ: ${e.localizedMessage ?: e.javaClass.simpleName}",
@@ -300,6 +329,6 @@ object AppUpdateManager {
     fun formatSizeMb(bytes: Long): String {
         if (bytes <= 0L) return ""
         val mb = bytes.toDouble() / (1024.0 * 1024.0)
-        return String.format("%.1f MB", mb)
+        return String.format(Locale.US, "%.1f MB", mb)
     }
 }

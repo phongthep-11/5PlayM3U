@@ -2,8 +2,7 @@ package com.j5play.m3u.data
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.BufferedReader
-import java.io.InputStreamReader
+import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -12,7 +11,7 @@ object M3uNetworkFetcher {
     private const val CONNECT_TIMEOUT_MS = 12_000
     private const val READ_TIMEOUT_MS = 20_000
     private const val MAX_REDIRECTS = 5
-    private const val MAX_BYTES = 15 * 1024 * 1024 // 15 MB safeguard
+    const val MAX_BYTES = 15 * 1024 * 1024 // 15 MB safeguard
 
     suspend fun fetchText(urlString: String): Result<String> = withContext(Dispatchers.IO) {
         try {
@@ -26,7 +25,7 @@ object M3uNetworkFetcher {
                     requestMethod = "GET"
                     setRequestProperty(
                         "User-Agent",
-                        "Mozilla/5.0 (Linux; Android 14) J5PlayM3U/1.0"
+                        "Mozilla/5.0 (Linux; Android 14) J5PlayM3U/1.1"
                     )
                     setRequestProperty("Accept", "*/*")
                 }
@@ -47,23 +46,23 @@ object M3uNetworkFetcher {
                         )
                     }
 
-                    val sb = StringBuilder()
-                    BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { reader ->
-                        val buffer = CharArray(8192)
-                        var totalChars = 0
+                    val out = ByteArrayOutputStream()
+                    conn.inputStream.use { input ->
+                        val buffer = ByteArray(8192)
+                        var totalBytes = 0
                         while (true) {
-                            val read = reader.read(buffer)
+                            val read = input.read(buffer)
                             if (read < 0) break
-                            totalChars += read
-                            if (totalChars > MAX_BYTES) {
+                            totalBytes += read
+                            if (totalBytes > MAX_BYTES) {
                                 return@withContext Result.failure(
                                     IllegalStateException("ไฟล์ M3U มีขนาดใหญ่เกิน 15 MB")
                                 )
                             }
-                            sb.append(buffer, 0, read)
+                            out.write(buffer, 0, read)
                         }
                     }
-                    return@withContext Result.success(sb.toString())
+                    return@withContext Result.success(out.toString(Charsets.UTF_8.name()))
                 } finally {
                     conn.disconnect()
                 }
@@ -79,7 +78,8 @@ object M3uNetworkFetcher {
     fun normalizeUrl(raw: String): String {
         val trimmed = raw.trim()
         return if (trimmed.startsWith("http://", ignoreCase = true) ||
-            trimmed.startsWith("https://", ignoreCase = true)
+            trimmed.startsWith("https://", ignoreCase = true) ||
+            trimmed.startsWith("rtsp://", ignoreCase = true)
         ) {
             trimmed
         } else {

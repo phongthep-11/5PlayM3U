@@ -14,18 +14,18 @@ import com.j5play.m3u.J5Application
 import com.j5play.m3u.R
 
 /**
- * Car-friendly M3U channel picker with automatic group browsing and host-limit pagination
- * (respecting ConstraintManager.CONTENT_LIMIT_TYPE_LIST so large playlists never crash Android Auto).
+ * Car-friendly M3U channel picker with automatic group browsing and in-place pagination.
+ * Uses mutable pageIndex + invalidate() so large playlists never hit Android Auto's 5-step stack limit.
  */
 class ChannelListScreen(
     carContext: CarContext,
-    private val selectedGroup: String? = null,
-    private val pageIndex: Int = 0
+    private val selectedGroup: String? = null
 ) : Screen(carContext) {
 
     private val app = J5Application.from(carContext)
     private val repository = app.repository
     private val carBridge = app.carBridge
+    private var pageIndex: Int = 0
 
     override fun onGetTemplate(): Template {
         val allChannels = repository.channels.value
@@ -46,11 +46,26 @@ class ChannelListScreen(
 
         if (shouldShowGroups) {
             val groupEntries = groups.entries.toList()
-            val pageSize = (maxItems - 1).coerceAtLeast(1)
-            val start = (pageIndex * pageSize).coerceAtMost(groupEntries.size)
-            val end = (start + pageSize).coerceAtMost(groupEntries.size)
+            val slice = CarListPaginator.computePage(
+                totalItems = groupEntries.size,
+                pageIndex = pageIndex,
+                maxListItems = maxItems
+            )
+            pageIndex = slice.pageIndex
 
-            for (i in start until end) {
+            if (slice.hasPrev) {
+                listBuilder.addItem(
+                    Row.Builder()
+                        .setTitle("← หมวดหมู่ก่อนหน้า (หน้า ${slice.pageIndex})")
+                        .setOnClickListener {
+                            pageIndex = (slice.pageIndex - 1).coerceAtLeast(0)
+                            invalidate()
+                        }
+                        .build()
+                )
+            }
+
+            for (i in slice.startIndex until slice.endIndexExclusive) {
                 val (groupName, items) = groupEntries[i]
                 listBuilder.addItem(
                     Row.Builder()
@@ -59,19 +74,20 @@ class ChannelListScreen(
                         .setBrowsable(true)
                         .setImage(carIcon(R.drawable.ic_car_tv))
                         .setOnClickListener {
-                            screenManager.push(ChannelListScreen(carContext, selectedGroup = groupName, pageIndex = 0))
+                            screenManager.push(ChannelListScreen(carContext, selectedGroup = groupName))
                         }
                         .build()
                 )
             }
 
-            if (end < groupEntries.size) {
+            if (slice.hasNext) {
+                val remaining = groupEntries.size - slice.endIndexExclusive
                 listBuilder.addItem(
                     Row.Builder()
-                        .setTitle("ดูหมวดหมู่ถัดไป (${groupEntries.size - end} หมวด)...")
-                        .setBrowsable(true)
+                        .setTitle("หมวดหมู่ถัดไป (เหลือ $remaining หมวด) →")
                         .setOnClickListener {
-                            screenManager.push(ChannelListScreen(carContext, selectedGroup = null, pageIndex = pageIndex + 1))
+                            pageIndex = slice.pageIndex + 1
+                            invalidate()
                         }
                         .build()
                 )
@@ -91,42 +107,56 @@ class ChannelListScreen(
         }
         val activeChannelId = carBridge.state.value.currentChannel?.id
 
-        val pageSize = (maxItems - 1).coerceAtLeast(1)
-        val start = (pageIndex * pageSize).coerceAtMost(filtered.size)
-        val end = (start + pageSize).coerceAtMost(filtered.size)
-
-        for (i in start until end) {
-            val ch = filtered[i]
-            val subtitle = if (ch.id == activeChannelId) "กำลังเล่น • ${ch.group}" else ch.group
-            listBuilder.addItem(
-                Row.Builder()
-                    .setTitle(ch.name)
-                    .addText(subtitle)
-                    .setImage(carIcon(R.drawable.ic_car_play))
-                    .setOnClickListener {
-                        carBridge.playChannel(ch)
-                        screenManager.popToRoot()
-                    }
-                    .build()
+        if (filtered.isEmpty()) {
+            listBuilder.setNoItemsMessage("ไม่มีช่องในหมวดหมู่นี้แล้ว")
+        } else {
+            val slice = CarListPaginator.computePage(
+                totalItems = filtered.size,
+                pageIndex = pageIndex,
+                maxListItems = maxItems
             )
-        }
+            pageIndex = slice.pageIndex
 
-        if (end < filtered.size) {
-            listBuilder.addItem(
-                Row.Builder()
-                    .setTitle("ช่องถัดไป (เหลืออีก ${filtered.size - end} ช่อง)...")
-                    .setBrowsable(true)
-                    .setOnClickListener {
-                        screenManager.push(
-                            ChannelListScreen(
-                                carContext = carContext,
-                                selectedGroup = selectedGroup,
-                                pageIndex = pageIndex + 1
-                            )
-                        )
-                    }
-                    .build()
-            )
+            if (slice.hasPrev) {
+                listBuilder.addItem(
+                    Row.Builder()
+                        .setTitle("← ช่องก่อนหน้า (หน้า ${slice.pageIndex})")
+                        .setOnClickListener {
+                            pageIndex = (slice.pageIndex - 1).coerceAtLeast(0)
+                            invalidate()
+                        }
+                        .build()
+                )
+            }
+
+            for (i in slice.startIndex until slice.endIndexExclusive) {
+                val ch = filtered[i]
+                val subtitle = if (ch.id == activeChannelId) "กำลังเล่น • ${ch.group}" else ch.group
+                listBuilder.addItem(
+                    Row.Builder()
+                        .setTitle(ch.name)
+                        .addText(subtitle)
+                        .setImage(carIcon(R.drawable.ic_car_play))
+                        .setOnClickListener {
+                            carBridge.playChannel(ch)
+                            screenManager.popToRoot()
+                        }
+                        .build()
+                )
+            }
+
+            if (slice.hasNext) {
+                val remaining = filtered.size - slice.endIndexExclusive
+                listBuilder.addItem(
+                    Row.Builder()
+                        .setTitle("ช่องถัดไป (เหลืออีก $remaining ช่อง) →")
+                        .setOnClickListener {
+                            pageIndex = slice.pageIndex + 1
+                            invalidate()
+                        }
+                        .build()
+                )
+            }
         }
 
         val headerTitle = selectedGroup ?: "ช่อง M3U (${filtered.size})"
@@ -140,9 +170,9 @@ class ChannelListScreen(
     private fun resolveMaxListItems(): Int {
         return if (carContext.carAppApiLevel >= 2) {
             try {
-                carContext.getCarService(ConstraintManager::class.java)
+                val limit = carContext.getCarService(ConstraintManager::class.java)
                     .getContentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST)
-                    .coerceAtLeast(6)
+                if (limit > 0) limit else 6
             } catch (_: Exception) {
                 6
             }

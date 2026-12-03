@@ -12,6 +12,7 @@ import androidx.car.app.SurfaceCallback
 import androidx.car.app.SurfaceContainer
 import com.j5play.m3u.J5Application
 import com.j5play.m3u.data.CarDisplayMode
+import com.j5play.m3u.data.M3uNetworkFetcher
 import com.j5play.m3u.player.CarCommand
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -54,7 +55,16 @@ class CarSurfaceRenderer(
         commandJob?.cancel()
         commandJob = null
         scope.cancel()
-        mainHandler.post { teardownDisplay() }
+        mainHandler.post {
+            teardownDisplay()
+            carBridge.updateRuntimeState {
+                it.copy(
+                    isCarConnected = false,
+                    isPlaying = false,
+                    surfaceInfo = "ตัดการเชื่อมต่อจอรถแล้ว"
+                )
+            }
+        }
     }
 
     override fun onSurfaceAvailable(surfaceContainer: SurfaceContainer) {
@@ -108,8 +118,7 @@ class CarSurfaceRenderer(
                     outerContext = displayContext,
                     display = display,
                     repository = repository,
-                    carBridge = carBridge,
-                    onStateChangedForTemplate = onTemplateInvalidate
+                    carBridge = carBridge
                 )
                 pres.show()
                 presentation = pres
@@ -181,6 +190,7 @@ class CarSurfaceRenderer(
     private fun restoreCurrentContent(pres: CarPresentation) {
         val state = carBridge.state.value
         val settings = repository.settings.value
+        val fallbackUrl = M3uNetworkFetcher.normalizeUrl(state.currentUrl.ifBlank { settings.homeUrl })
         when (state.mode) {
             CarDisplayMode.M3U_PLAYER -> {
                 val channel = state.currentChannel
@@ -189,12 +199,12 @@ class CarSurfaceRenderer(
                 if (channel != null) {
                     pres.playChannel(channel)
                 } else {
-                    pres.loadUrl(state.currentUrl.ifBlank { settings.homeUrl }, state.desktopMode)
+                    pres.loadUrl(fallbackUrl, state.desktopMode)
                 }
             }
 
             CarDisplayMode.WEB -> {
-                pres.loadUrl(state.currentUrl.ifBlank { settings.homeUrl }, state.desktopMode)
+                pres.loadUrl(fallbackUrl, state.desktopMode)
             }
         }
     }
@@ -208,24 +218,14 @@ class CarSurfaceRenderer(
             CarCommand.WebBack -> pres.webBack()
             CarCommand.WebForward -> pres.webForward()
             CarCommand.WebReload -> pres.webReload()
-            CarCommand.WebHome -> pres.loadUrl(
-                repository.settings.value.homeUrl,
-                repository.settings.value.defaultDesktopMode
-            )
             CarCommand.ToggleWebFullscreen -> pres.toggleWebFullscreen()
             is CarCommand.UpdateWebPreferences -> pres.updateWebPreferences(
-                cmd.adBlockEnabled,
-                cmd.autoFullscreenVideo
+                adBlock = cmd.adBlockEnabled,
+                autoFs = cmd.autoFullscreenVideo,
+                blockPopupsEnabled = cmd.blockPopups
             )
             is CarCommand.SetZoom -> pres.applyZoom(cmd.zoomPercent)
             is CarCommand.SetAspectMode -> pres.applyAspectMode(cmd.aspectMode)
-            CarCommand.SwitchToWeb -> pres.loadUrl(
-                carBridge.state.value.currentUrl,
-                carBridge.state.value.desktopMode
-            )
-            CarCommand.SwitchToM3u -> {
-                carBridge.state.value.currentChannel?.let { pres.playChannel(it) }
-            }
         }
     }
 

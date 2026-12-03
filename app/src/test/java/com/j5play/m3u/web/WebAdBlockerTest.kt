@@ -34,6 +34,7 @@ class WebAdBlockerTest {
     fun resolvesDirectUrlsVersusPlainKeywordSearches() {
         assertEquals("https://m.youtube.com", WebAdBlocker.resolveUrlOrYouTubeSearch("m.youtube.com"))
         assertEquals("http://192.168.1.5/live.m3u8", WebAdBlocker.resolveUrlOrYouTubeSearch("http://192.168.1.5/live.m3u8"))
+        assertEquals("http://192.168.1.5:8080/tv", WebAdBlocker.resolveUrlOrYouTubeSearch("192.168.1.5:8080/tv"))
         val search = WebAdBlocker.resolveUrlOrYouTubeSearch("เพลงขับรถ ชิลๆ")
         assertTrue(search.startsWith("https://m.youtube.com/results?search_query="))
     }

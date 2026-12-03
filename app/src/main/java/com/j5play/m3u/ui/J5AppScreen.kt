@@ -1,5 +1,8 @@
 package com.j5play.m3u.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -94,6 +97,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.j5play.m3u.BuildConfig
+import com.j5play.m3u.car.AndroidAutoDiagnostics
 import com.j5play.m3u.data.AppSettings
 import com.j5play.m3u.data.BookmarkItem
 import com.j5play.m3u.data.CarDisplayMode
@@ -148,12 +152,10 @@ fun J5AppScreen(
     previewTarget?.let { target ->
         PhonePreviewDialog(
             target = target,
-            onSendToCar = {
-                when (target) {
-                    is PreviewTarget.Web -> viewModel.sendUrlToCar(target.url, target.desktopMode)
-                    is PreviewTarget.Channel -> viewModel.playChannelOnCar(target.channel)
-                }
-            },
+            adBlockEnabled = settings.adBlockEnabled,
+            blockPopups = settings.blockPopups,
+            onSendWebToCar = { url, desktop, title -> viewModel.sendUrlToCar(url, desktop, title) },
+            onSendChannelToCar = { viewModel.playChannelOnCar(it) },
             onDismiss = { viewModel.closePreview() }
         )
     }
@@ -214,25 +216,25 @@ fun J5AppScreen(
                     selected = selectedTab == AppTab.WEB,
                     onClick = { selectedTab = AppTab.WEB },
                     icon = { Icon(Icons.Rounded.Language, contentDescription = null) },
-                    label = { Text(AppTab.WEB.label, maxLines = 1) }
+                    label = { Text(AppTab.WEB.label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
                 )
                 NavigationBarItem(
                     selected = selectedTab == AppTab.M3U,
                     onClick = { selectedTab = AppTab.M3U },
                     icon = { Icon(Icons.Rounded.LiveTv, contentDescription = null) },
-                    label = { Text(AppTab.M3U.label, maxLines = 1) }
+                    label = { Text(AppTab.M3U.label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
                 )
                 NavigationBarItem(
                     selected = selectedTab == AppTab.REMOTE,
                     onClick = { selectedTab = AppTab.REMOTE },
                     icon = { Icon(Icons.Rounded.Gamepad, contentDescription = null) },
-                    label = { Text(AppTab.REMOTE.label, maxLines = 1) }
+                    label = { Text(AppTab.REMOTE.label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
                 )
                 NavigationBarItem(
                     selected = selectedTab == AppTab.GUIDE,
                     onClick = { selectedTab = AppTab.GUIDE },
                     icon = { Icon(Icons.Rounded.Settings, contentDescription = null) },
-                    label = { Text(AppTab.GUIDE.label, maxLines = 1) }
+                    label = { Text(AppTab.GUIDE.label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
                 )
             }
         }
@@ -323,7 +325,8 @@ fun J5AppScreen(
                         onDesktopChanged = { viewModel.updateDefaultDesktopMode(it) },
                         onBlockPopupsChanged = { viewModel.updateBlockPopups(it) },
                         onAdBlockChanged = { viewModel.updateAdBlockEnabled(it) },
-                        onAutoFullscreenChanged = { viewModel.updateAutoFullscreenVideo(it) }
+                        onAutoFullscreenChanged = { viewModel.updateAutoFullscreenVideo(it) },
+                        onNotify = { viewModel.showToastMessage(it) }
                     )
                 }
             }
@@ -345,59 +348,73 @@ private fun CarStatusBanner(
         colors = CardDefaults.cardColors(containerColor = EvSurface),
         shape = RoundedCornerShape(16.dp)
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(10.dp)
-                    .clip(CircleShape)
-                    .background(if (carState.isCarConnected) EvEmerald else EvAmber)
-            )
-            Spacer(Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = if (carState.isCarConnected) {
-                        "เชื่อมต่อจอรถแล้ว (${carState.surfaceInfo})"
-                    } else {
-                        "พร้อมใช้งาน • รอเชื่อมต่อ Android Auto"
-                    },
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (carState.isCarConnected) EvEmerald else EvAmber,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(if (carState.isCarConnected) EvEmerald else EvAmber)
                 )
-                val nowPlaying = when (carState.mode) {
-                    CarDisplayMode.WEB -> "เว็บ: ${carState.currentTitle.ifBlank { carState.currentUrl }}"
-                    CarDisplayMode.M3U_PLAYER -> "M3U: ${carState.currentChannel?.name ?: "ยังไม่ได้เลือกช่อง"}"
-                }
-                Text(
-                    text = nowPlaying,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = EvTextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            if (carState.mode == CarDisplayMode.M3U_PLAYER) {
-                IconButton(onClick = onPlayPause) {
-                    Icon(
-                        imageVector = if (carState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = "เล่น/หยุด",
-                        tint = EvCyan
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (carState.isCarConnected) {
+                            "เชื่อมต่อจอรถแล้ว (${carState.surfaceInfo})"
+                        } else {
+                            "พร้อมใช้งาน • รอเชื่อมต่อ Android Auto"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (carState.isCarConnected) EvEmerald else EvAmber,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    val nowPlaying = when (carState.mode) {
+                        CarDisplayMode.WEB -> "เว็บ: ${carState.currentTitle.ifBlank { carState.currentUrl }}"
+                        CarDisplayMode.M3U_PLAYER -> "M3U: ${carState.currentChannel?.name ?: "ยังไม่ได้เลือกช่อง"}"
+                    }
+                    Text(
+                        text = nowPlaying,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = EvTextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
-            } else {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "ย้อนกลับ", tint = EvCyan)
+                if (carState.mode == CarDisplayMode.M3U_PLAYER) {
+                    IconButton(onClick = onPlayPause) {
+                        Icon(
+                            imageVector = if (carState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = "เล่น/หยุด",
+                            tint = EvCyan
+                        )
+                    }
+                } else {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "ย้อนกลับ", tint = EvCyan)
+                    }
+                }
+                IconButton(onClick = onReload) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = "รีโหลด", tint = EvCyan)
                 }
             }
-            IconButton(onClick = onReload) {
-                Icon(Icons.Rounded.Refresh, contentDescription = "รีโหลด", tint = EvCyan)
+            if (!carState.errorMessage.isNullOrBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "ข้อผิดพลาดจอรถ: ${carState.errorMessage}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }
@@ -772,7 +789,10 @@ private fun AddBookmarkDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { onConfirm(title, url, category, desktopMode) }) {
+            Button(
+                onClick = { onConfirm(title, url, category, desktopMode) },
+                enabled = url.isNotBlank()
+            ) {
                 Text("บันทึก")
             }
         },
@@ -826,6 +846,11 @@ private fun M3uPlaylistsTab(
 
     val groups = remember(channels) {
         channels.map { it.group.ifBlank { "ทั่วไป" } }.distinct()
+    }
+    LaunchedEffect(groups) {
+        if (selectedGroup != null && selectedGroup !in groups) {
+            selectedGroup = null
+        }
     }
     val filteredChannels = remember(channels, searchQuery, selectedGroup) {
         channels.filter { ch ->
@@ -1042,7 +1067,10 @@ private fun ImportM3uUrlDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { onConfirm(name, url) }) { Text("ดาวน์โหลด & นำเข้า") }
+            Button(
+                onClick = { onConfirm(name, url) },
+                enabled = url.isNotBlank()
+            ) { Text("ดาวน์โหลด & นำเข้า") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("ยกเลิก") }
@@ -1085,7 +1113,10 @@ private fun AddSingleChannelDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { onConfirm(name, url, group) }) { Text("เพิ่มช่อง") }
+            Button(
+                onClick = { onConfirm(name, url, group) },
+                enabled = url.isNotBlank()
+            ) { Text("เพิ่มช่อง") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("ยกเลิก") }
@@ -1303,11 +1334,13 @@ private fun SettingsAndGuideTab(
     onDesktopChanged: (Boolean) -> Unit,
     onBlockPopupsChanged: (Boolean) -> Unit,
     onAdBlockChanged: (Boolean) -> Unit,
-    onAutoFullscreenChanged: (Boolean) -> Unit
+    onAutoFullscreenChanged: (Boolean) -> Unit,
+    onNotify: (String) -> Unit
 ) {
     val context = LocalContext.current
     var homeUrlInput by remember(settings.homeUrl) { mutableStateOf(settings.homeUrl) }
     var zoomSlider by remember(settings.webZoomPercent) { mutableIntStateOf(settings.webZoomPercent) }
+    val diagnosticReport = remember(context) { AndroidAutoDiagnostics.inspect(context) }
 
     Column(
         modifier = Modifier
@@ -1327,6 +1360,58 @@ private fun SettingsAndGuideTab(
                 runCatching { context.startActivity(intent) }
             }
         )
+
+        Card(
+            colors = CardDefaults.cardColors(
+                containerColor = if (diagnosticReport.likelyHiddenBySideloadPolicy) Color(0xFF261C14) else EvSurface
+            ),
+            shape = RoundedCornerShape(16.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "ตรวจสอบความพร้อม Android Auto",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (diagnosticReport.likelyHiddenBySideloadPolicy) EvAmber else EvCyan
+                )
+                Text(
+                    text = "• ระบบปฏิบัติการ: ${diagnosticReport.androidVersionLabel} (API ${diagnosticReport.sdkInt})\n" +
+                        "• แอป Android Auto: ${if (diagnosticReport.androidAutoInstalled) "ติดตั้งแล้ว (${diagnosticReport.androidAutoVersion ?: "ไม่ทราบเวอร์ชัน"})" else "ไม่พบในเครื่อง"}\n" +
+                        "• บริการจอรถ (CarAppService): ${if (diagnosticReport.carServiceRegistered) "ลงทะเบียนพร้อมใช้งาน" else "ไม่พบการลงทะเบียน"}\n" +
+                        "• แหล่งที่ติดตั้งแอป: ${if (diagnosticReport.isInstalledFromPlayStore) "Google Play Store" else "ติดตั้งจากไฟล์ APK โดยตรง (${diagnosticReport.installerPackage ?: "sideload"})"}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = EvTextSecondary
+                )
+                if (diagnosticReport.likelyHiddenBySideloadPolicy) {
+                    Text(
+                        text = "คำเตือนสำหรับ Android 14 / 15 / 16: Android Auto จำกัดไม่ให้แอป CarAppService (Navigation/Template) ที่ติดตั้งจากไฟล์ APK โดยตรงแสดงไอคอนบนจอรถจริง แม้จะติ๊ก \"Unknown sources\" แล้ว (Unknown sources ใช้ได้เฉพาะแอปสื่อเสียง/ข้อความ)\n" +
+                            "วิธีที่รองรับอย่างเป็นทางการ:\n" +
+                            "1. ทดสอบบนรถจริง: อัปโหลดไฟล์ .aab ที่ได้จาก GitHub Actions ขึ้น Google Play Console (Internal Testing / Internal App Sharing) แล้วติดตั้งผ่าน Play Store\n" +
+                            "2. ทดสอบบนคอมพิวเตอร์: ใช้ Android Auto Desktop Head Unit (DHU) ผ่านสาย USB ได้ทันที",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = EvAmber
+                    )
+                }
+                OutlinedButton(
+                    onClick = {
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        val summary = diagnosticReport.toPlainSummary(
+                            isCarConnected = carState.isCarConnected,
+                            surfaceInfo = carState.surfaceInfo,
+                            errorMessage = carState.errorMessage
+                        )
+                        cm?.setPrimaryClip(ClipData.newPlainText("J5PlayM3U Diagnostic", summary))
+                        onNotify("คัดลอกข้อมูลตรวจสอบ Android Auto แล้ว")
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("คัดลอกผลตรวจสอบ Android Auto")
+                }
+            }
+        }
 
         Card(
             colors = CardDefaults.cardColors(containerColor = EvSurface),
@@ -1432,10 +1517,10 @@ private fun SettingsAndGuideTab(
                 )
                 Text(
                     text = "1. เปิดตั้งค่า Android Auto บนมือถือ -> เลื่อนลงล่างสุดแตะที่ \"Version\" ซ้ำ 10 ครั้งเพื่อเปิดโหมด Developer Settings\n" +
-                        "2. กดเมนู 3 จุดมุมขวาบน -> เลือก Developer settings -> ติ๊กเปิด \"Unknown sources\"\n" +
-                        "3. เชื่อมต่อ Android Auto กับหน้าจอ JAECOO 5 EV (แบบสาย USB หรือ Wireless) แล้วเปิดไอคอน J5PlayM3U\n" +
-                        "4. การสัมผัสหน้าจอรถ: แตะปุ่มลูกศรเลื่อน (Pan) บนจอรถหากต้องการเลื่อนหน้าเว็บหรือแตะเลือกวิดีโอบน YouTube\n" +
-                        "5. เพิ่มเพลย์ลิสต์ .m3u หรือลิงก์เว็บจากมือถือได้ทันที ภาพบนจอรถจะอัปเดตแบบเรียลไทม์",
+                        "2. กดเมนู 3 จุดมุมขวาบน -> เลือก Developer settings -> ตั้ง Application mode เป็น \"Developer\" และติ๊กเปิด \"Unknown sources\"\n" +
+                        "3. ตรวจสอบในเมนู \"ปรับแต่งตัวเปิดแอป (Customize launcher)\" ว่าติ๊กเปิด J5PlayM3U ไว้ และตั้งค่าแบตเตอรี่ของแอปเป็น \"ไม่จำกัด (Unrestricted)\"\n" +
+                        "4. หมายเหตุ Android 14 / 15 / 16: หากติดตั้ง APK โดยตรงแล้วไม่เห็นไอคอนบนจอรถจริง ให้ติดตั้งผ่าน Google Play Internal Testing / Internal App Sharing (ใช้ไฟล์ .aab จาก GitHub Actions) หรือทดสอบผ่าน Desktop Head Unit (DHU) บนคอมพิวเตอร์\n" +
+                        "5. การสัมผัสหน้าจอรถ: แตะปุ่มลูกศรเลื่อน (Pan) บนจอรถเพื่อเลื่อนหน้าเว็บหรือแตะเลือกวิดีโอบน YouTube",
                     style = MaterialTheme.typography.bodySmall,
                     color = EvTextSecondary
                 )

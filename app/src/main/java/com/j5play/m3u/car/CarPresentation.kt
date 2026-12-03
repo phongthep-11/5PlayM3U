@@ -55,8 +55,7 @@ class CarPresentation(
     outerContext: Context,
     display: Display,
     private val repository: AppRepository,
-    private val carBridge: CarPlaybackBridge,
-    private val onStateChangedForTemplate: () -> Unit
+    private val carBridge: CarPlaybackBridge
 ) : Presentation(outerContext, display, R.style.Theme_J5CarPresentation) {
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -82,6 +81,8 @@ class CarPresentation(
     private var adBlockEnabled: Boolean = repository.settings.value.adBlockEnabled
     @Volatile
     private var autoFullscreenVideo: Boolean = repository.settings.value.autoFullscreenVideo
+    @Volatile
+    private var blockPopups: Boolean = repository.settings.value.blockPopups
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -115,8 +116,8 @@ class CarPresentation(
             builtInZoomControls = false
             displayZoomControls = false
             allowFileAccess = false
-            javaScriptCanOpenWindowsAutomatically = false
-            setSupportMultipleWindows(false)
+            javaScriptCanOpenWindowsAutomatically = !blockPopups
+            setSupportMultipleWindows(!blockPopups)
             userAgentString = MOBILE_CHROME_UA
         }
 
@@ -125,11 +126,11 @@ class CarPresentation(
                 @JavascriptInterface
                 fun onFullscreenChanged(active: Boolean) {
                     mainHandler.post {
+                        if (isReleased || carBridge.state.value.isWebFullscreen == active) return@post
                         carBridge.updateRuntimeState { it.copy(isWebFullscreen = active) }
                         if (active) {
-                            showBanner("เต็มจอวิดีโออัตโนมัติ (แตะปุ่มเต็มจอเพื่อออก)", loading = false, autoHide = true)
+                            showBanner("เต็มจอวิดีโออัตโนมัติ (แตะปุ่มเต็มจอหรือ Back เพื่อออก)", loading = false, autoHide = true)
                         }
-                        onStateChangedForTemplate()
                     }
                 }
             },
@@ -199,7 +200,42 @@ class CarPresentation(
                     )
                 }
                 showBanner(title, loading = false, autoHide = true)
-                onStateChangedForTemplate()
+            }
+
+            override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                super.doUpdateVisitedHistory(view, url, isReload)
+                val navUrl = url?.takeIf {
+                    it.startsWith("http://", ignoreCase = true) ||
+                        it.startsWith("https://", ignoreCase = true)
+                } ?: return
+
+                val title = view?.title?.takeIf { it.isNotBlank() } ?: navUrl
+                val isYouTubeNonWatch = navUrl.contains("youtube.com", ignoreCase = true) &&
+                    !navUrl.contains("/watch", ignoreCase = true) &&
+                    !navUrl.contains("/shorts", ignoreCase = true)
+
+                if (isYouTubeNonWatch && carBridge.state.value.isWebFullscreen && customFullscreenView == null) {
+                    view?.evaluateJavascript(
+                        "(function(){ if(window.__j5ExitImmersiveFullscreen){ window.__j5ExitImmersiveFullscreen(); } })();",
+                        null
+                    )
+                }
+
+                if (!isReload) {
+                    repository.recordWebHistory(
+                        title = title,
+                        url = navUrl,
+                        desktopMode = carBridge.state.value.desktopMode
+                    )
+                }
+
+                carBridge.updateRuntimeState {
+                    it.copy(
+                        currentUrl = navUrl,
+                        currentTitle = title,
+                        canGoBack = view?.canGoBack() == true
+                    )
+                }
             }
 
             override fun onReceivedError(
@@ -239,7 +275,6 @@ class CarPresentation(
                 container.visibility = View.VISIBLE
                 webView?.visibility = View.GONE
                 carBridge.updateRuntimeState { it.copy(isWebFullscreen = true) }
-                onStateChangedForTemplate()
             }
 
             override fun onHideCustomView() {
@@ -261,13 +296,17 @@ class CarPresentation(
         }
         if (wasActive) {
             carBridge.updateRuntimeState { it.copy(isWebFullscreen = false) }
-            onStateChangedForTemplate()
         }
     }
 
-    fun updateWebPreferences(adBlock: Boolean, autoFs: Boolean) {
+    fun updateWebPreferences(adBlock: Boolean, autoFs: Boolean, blockPopupsEnabled: Boolean) {
         adBlockEnabled = adBlock
         autoFullscreenVideo = autoFs
+        blockPopups = blockPopupsEnabled
+        webView?.settings?.apply {
+            javaScriptCanOpenWindowsAutomatically = !blockPopupsEnabled
+            setSupportMultipleWindows(!blockPopupsEnabled)
+        }
         webView?.evaluateJavascript(
             "window.__j5AutoFsEnabled = ${if (autoFs) "true" else "false"};",
             null
@@ -290,12 +329,10 @@ class CarPresentation(
                 "ON" -> {
                     carBridge.updateRuntimeState { it.copy(isWebFullscreen = true) }
                     showBanner("เต็มจอวิดีโอแล้ว", loading = false, autoHide = true)
-                    onStateChangedForTemplate()
                 }
                 "OFF" -> {
                     carBridge.updateRuntimeState { it.copy(isWebFullscreen = false) }
                     showBanner("ออกจากโหมดเต็มจอ", loading = false, autoHide = true)
-                    onStateChangedForTemplate()
                 }
                 else -> {
                     wv.evaluateJavascript(WebAdBlocker.installVideoFullscreenHelperJs(autoFullscreenVideo), null)
@@ -324,10 +361,10 @@ class CarPresentation(
                 currentUrl = url,
                 desktopMode = desktopMode,
                 isPlaying = false,
+                isWebFullscreen = false,
                 errorMessage = null
             )
         }
-        onStateChangedForTemplate()
     }
 
     @OptIn(UnstableApi::class)
@@ -335,8 +372,12 @@ class CarPresentation(
         if (isReleased) return
         currentMode = CarDisplayMode.M3U_PLAYER
 
-        // Pause WebView audio/JS while playing M3U stream
+        // Pause HTML5 media elements and WebView JS before switching to ExoPlayer
         exitCustomFullscreenView()
+        webView?.evaluateJavascript(
+            "(function(){document.querySelectorAll('video,audio').forEach(function(m){try{m.pause();}catch(e){}});})();",
+            null
+        )
         webView?.onPause()
         webView?.visibility = View.GONE
         playerView?.visibility = View.VISIBLE
@@ -366,6 +407,7 @@ class CarPresentation(
 
         val player = ExoPlayer.Builder(context)
             .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
+            .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
             .apply {
                 setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
@@ -385,7 +427,6 @@ class CarPresentation(
                                     it.copy(isLoading = false, isPlaying = playWhenReady, errorMessage = null)
                                 }
                                 showBanner("กำลังเล่น: ${channel.name}", loading = false, autoHide = true)
-                                onStateChangedForTemplate()
                             }
 
                             Player.STATE_ENDED -> {
@@ -393,7 +434,6 @@ class CarPresentation(
                                     it.copy(isLoading = false, isPlaying = false)
                                 }
                                 showBanner("สตรีมจบแล้ว: ${channel.name}", loading = false, autoHide = true)
-                                onStateChangedForTemplate()
                             }
 
                             Player.STATE_IDLE -> Unit
@@ -402,7 +442,6 @@ class CarPresentation(
 
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
                         carBridge.updateRuntimeState { it.copy(isPlaying = isPlaying) }
-                        onStateChangedForTemplate()
                     }
 
                     override fun onPlayerError(error: PlaybackException) {
@@ -411,7 +450,6 @@ class CarPresentation(
                             it.copy(isLoading = false, isPlaying = false, errorMessage = msg)
                         }
                         showBanner(msg, loading = false, autoHide = false)
-                        onStateChangedForTemplate()
                     }
                 })
             }
@@ -430,11 +468,11 @@ class CarPresentation(
                 currentChannel = channel,
                 currentTitle = channel.name,
                 isLoading = true,
+                isWebFullscreen = false,
                 errorMessage = null
             )
         }
         showBanner("กำลังเปิดช่อง: ${channel.name}", loading = true, autoHide = false)
-        onStateChangedForTemplate()
     }
 
     fun togglePlayPause() {
@@ -447,7 +485,6 @@ class CarPresentation(
                 player.play()
                 showBanner("กำลังเล่นต่อ", loading = false, autoHide = true)
             }
-            onStateChangedForTemplate()
         } else {
             // In Web mode, toggle HTML5 <video> play/pause via JS if present
             webView?.evaluateJavascript(
@@ -460,9 +497,23 @@ class CarPresentation(
     fun webBack() {
         if (customFullscreenView != null) {
             exitCustomFullscreenView()
+            showBanner("ออกจากโหมดเต็มจอ", loading = false, autoHide = true)
             return
         }
         val wv = webView ?: return
+        if (carBridge.state.value.isWebFullscreen) {
+            wv.evaluateJavascript(
+                "(function(){ return window.__j5ExitImmersiveFullscreen ? (window.__j5ExitImmersiveFullscreen() ? 'EXITED' : 'NO') : 'NO'; })()"
+            ) { raw ->
+                if (raw?.trim('"') == "EXITED") {
+                    carBridge.updateRuntimeState { it.copy(isWebFullscreen = false) }
+                    showBanner("ออกจากโหมดเต็มจอ", loading = false, autoHide = true)
+                } else if (!isReleased && wv.canGoBack()) {
+                    wv.goBack()
+                }
+            }
+            return
+        }
         if (wv.canGoBack()) {
             wv.goBack()
         } else {
@@ -530,14 +581,22 @@ class CarPresentation(
 
         val downTime = SystemClock.uptimeMillis()
         val downEvent = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, x, y, 0)
-        val upEvent = MotionEvent.obtain(downTime, downTime + 45L, MotionEvent.ACTION_UP, x, y, 0)
         try {
             targetView.dispatchTouchEvent(downEvent)
-            targetView.dispatchTouchEvent(upEvent)
         } finally {
             downEvent.recycle()
-            upEvent.recycle()
         }
+
+        mainHandler.postDelayed({
+            if (isReleased) return@postDelayed
+            val upTime = SystemClock.uptimeMillis()
+            val upEvent = MotionEvent.obtain(downTime, upTime, MotionEvent.ACTION_UP, x, y, 0)
+            try {
+                targetView.dispatchTouchEvent(upEvent)
+            } finally {
+                upEvent.recycle()
+            }
+        }, 40L)
     }
 
     fun handleCarScroll(distanceX: Float, distanceY: Float) {
@@ -545,10 +604,15 @@ class CarPresentation(
         val wv = webView ?: return
         val dx = distanceX.toInt()
         val dy = distanceY.toInt()
-        wv.scrollBy(dx, dy)
-        // Also scroll inner scrollable containers (e.g. YouTube mobile feed) if root didn't move
-        if (dy != 0) {
-            wv.evaluateJavascript("window.scrollBy($dx, $dy);", null)
+        if (dx == 0 && dy == 0) return
+
+        // Scroll via JS once; only fall back to View.scrollBy if window did not move (avoids 2x double scrolling)
+        wv.evaluateJavascript(
+            "(function(){var bx=window.scrollX,by=window.scrollY;window.scrollBy($dx,$dy);return (window.scrollX!==bx||window.scrollY!==by)?'1':'0';})()"
+        ) { moved ->
+            if (!isReleased && moved?.trim('"') != "1") {
+                wv.scrollBy(dx, dy)
+            }
         }
     }
 
@@ -607,6 +671,6 @@ class CarPresentation(
         private const val DESKTOP_CHROME_UA =
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         private const val DEFAULT_PLAYER_UA =
-            "Mozilla/5.0 (Linux; Android 14) J5PlayM3U/1.0 ExoPlayer"
+            "Mozilla/5.0 (Linux; Android 14) J5PlayM3U/1.1 ExoPlayer"
     }
 }

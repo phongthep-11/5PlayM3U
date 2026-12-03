@@ -6,8 +6,6 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import com.j5play.m3u.web.WebAdBlocker
-import java.io.ByteArrayInputStream
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -41,6 +39,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -51,19 +52,32 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
+import com.j5play.m3u.data.M3uChannel
 import com.j5play.m3u.ui.theme.EvBgDeep
 import com.j5play.m3u.ui.theme.EvSurface
+import com.j5play.m3u.web.WebAdBlocker
+import java.io.ByteArrayInputStream
 
 /**
  * In-phone full-screen preview modal so the user can test M3U streams or Web/YouTube URLs
- * right on their phone before heading to the car.
+ * right on their phone before sending the exact viewed page/channel to the car screen.
  */
 @Composable
 fun PhonePreviewDialog(
     target: PreviewTarget,
-    onSendToCar: () -> Unit,
+    adBlockEnabled: Boolean,
+    blockPopups: Boolean,
+    onSendWebToCar: (url: String, desktopMode: Boolean, title: String) -> Unit,
+    onSendChannelToCar: (M3uChannel) -> Unit,
     onDismiss: () -> Unit
 ) {
+    var currentWebUrl by remember(target) {
+        mutableStateOf((target as? PreviewTarget.Web)?.url.orEmpty())
+    }
+    var currentWebTitle by remember(target) {
+        mutableStateOf((target as? PreviewTarget.Web)?.title.orEmpty())
+    }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -87,7 +101,7 @@ fun PhonePreviewDialog(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = when (target) {
-                                is PreviewTarget.Web -> target.title
+                                is PreviewTarget.Web -> currentWebTitle.ifBlank { target.title }
                                 is PreviewTarget.Channel -> target.channel.name
                             },
                             style = MaterialTheme.typography.titleMedium,
@@ -101,7 +115,14 @@ fun PhonePreviewDialog(
                         )
                     }
                     Button(onClick = {
-                        onSendToCar()
+                        when (target) {
+                            is PreviewTarget.Web -> onSendWebToCar(
+                                currentWebUrl.ifBlank { target.url },
+                                target.desktopMode,
+                                currentWebTitle.ifBlank { target.title }
+                            )
+                            is PreviewTarget.Channel -> onSendChannelToCar(target.channel)
+                        }
                         onDismiss()
                     }) {
                         Icon(Icons.Rounded.Cast, contentDescription = null)
@@ -116,7 +137,15 @@ fun PhonePreviewDialog(
                         .background(Color.Black)
                 ) {
                     when (target) {
-                        is PreviewTarget.Web -> WebPreviewPlayer(target)
+                        is PreviewTarget.Web -> WebPreviewPlayer(
+                            target = target,
+                            adBlockEnabled = adBlockEnabled,
+                            blockPopups = blockPopups,
+                            onPageChanged = { url, title ->
+                                if (url.isNotBlank()) currentWebUrl = url
+                                if (title.isNotBlank()) currentWebTitle = title
+                            }
+                        )
                         is PreviewTarget.Channel -> M3uPreviewPlayer(target)
                     }
                 }
@@ -127,7 +156,12 @@ fun PhonePreviewDialog(
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun WebPreviewPlayer(target: PreviewTarget.Web) {
+private fun WebPreviewPlayer(
+    target: PreviewTarget.Web,
+    adBlockEnabled: Boolean,
+    blockPopups: Boolean,
+    onPageChanged: (url: String, title: String) -> Unit
+) {
     AndroidView(
         modifier = Modifier.fillMaxSize(),
         factory = { ctx ->
@@ -140,6 +174,9 @@ private fun WebPreviewPlayer(target: PreviewTarget.Web) {
                     mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                     useWideViewPort = true
                     loadWithOverviewMode = true
+                    allowFileAccess = false
+                    javaScriptCanOpenWindowsAutomatically = !blockPopups
+                    setSupportMultipleWindows(!blockPopups)
                     if (target.desktopMode) {
                         userAgentString =
                             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
@@ -158,14 +195,24 @@ private fun WebPreviewPlayer(target: PreviewTarget.Web) {
                         view: WebView?,
                         request: WebResourceRequest?
                     ): WebResourceResponse? {
-                        if (request != null && WebAdBlocker.shouldBlock(request.url?.toString(), request.isForMainFrame)) {
+                        if (adBlockEnabled && request != null &&
+                            WebAdBlocker.shouldBlock(request.url?.toString(), request.isForMainFrame)
+                        ) {
                             return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
                         }
                         return super.shouldInterceptRequest(view, request)
                     }
 
                     override fun onPageFinished(view: WebView?, url: String?) {
-                        view?.evaluateJavascript(WebAdBlocker.cosmeticAdCleanJs(), null)
+                        if (adBlockEnabled) {
+                            view?.evaluateJavascript(WebAdBlocker.cosmeticAdCleanJs(), null)
+                        }
+                        onPageChanged(url.orEmpty(), view?.title.orEmpty())
+                    }
+
+                    override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                        super.doUpdateVisitedHistory(view, url, isReload)
+                        onPageChanged(url.orEmpty(), view?.title.orEmpty())
                     }
                 }
                 loadUrl(target.url)
@@ -173,6 +220,7 @@ private fun WebPreviewPlayer(target: PreviewTarget.Web) {
         },
         onRelease = { wv ->
             wv.stopLoading()
+            wv.onPause()
             wv.destroy()
         }
     )
@@ -182,6 +230,7 @@ private fun WebPreviewPlayer(target: PreviewTarget.Web) {
 @Composable
 private fun M3uPreviewPlayer(target: PreviewTarget.Channel) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     var errorMsg by remember(target.channel.id) { mutableStateOf<String?>(null) }
 
     val exoPlayer = remember(target.channel.id) {
@@ -189,7 +238,7 @@ private fun M3uPreviewPlayer(target: PreviewTarget.Channel) {
         target.channel.referrer?.let { headers["Referer"] = it }
 
         val httpFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent(target.channel.userAgent ?: "Mozilla/5.0 (Linux; Android 14) J5PlayM3U/1.0")
+            .setUserAgent(target.channel.userAgent ?: "Mozilla/5.0 (Linux; Android 14) J5PlayM3U/1.1")
             .setAllowCrossProtocolRedirects(true)
             .apply {
                 if (headers.isNotEmpty()) setDefaultRequestProperties(headers)
@@ -202,6 +251,7 @@ private fun M3uPreviewPlayer(target: PreviewTarget.Channel) {
 
         ExoPlayer.Builder(context)
             .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
+            .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
             .apply {
                 setAudioAttributes(audioAttrs, true)
@@ -216,8 +266,17 @@ private fun M3uPreviewPlayer(target: PreviewTarget.Channel) {
             }
     }
 
-    DisposableEffect(exoPlayer) {
-        onDispose { exoPlayer.release() }
+    DisposableEffect(lifecycleOwner, exoPlayer) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                exoPlayer.pause()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            exoPlayer.release()
+        }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {

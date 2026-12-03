@@ -22,13 +22,14 @@ sealed interface CarCommand {
     data object WebBack : CarCommand
     data object WebForward : CarCommand
     data object WebReload : CarCommand
-    data object WebHome : CarCommand
     data object ToggleWebFullscreen : CarCommand
     data class SetZoom(val zoomPercent: Int) : CarCommand
     data class SetAspectMode(val aspectMode: VideoAspectMode) : CarCommand
-    data class UpdateWebPreferences(val adBlockEnabled: Boolean, val autoFullscreenVideo: Boolean) : CarCommand
-    data object SwitchToWeb : CarCommand
-    data object SwitchToM3u : CarCommand
+    data class UpdateWebPreferences(
+        val adBlockEnabled: Boolean,
+        val autoFullscreenVideo: Boolean,
+        val blockPopups: Boolean
+    ) : CarCommand
 }
 
 /**
@@ -66,15 +67,20 @@ class CarPlaybackBridge(private val repository: AppRepository) {
                 lastUrl = cleanUrl
             )
         }
-        repository.recordWebHistory(
-            title = titleHint ?: cleanUrl.removePrefix("https://").removePrefix("http://").substringBefore('/'),
-            url = cleanUrl,
-            desktopMode = desktopMode
-        )
+        // When car is not connected yet, record immediately; when connected, CarPresentation
+        // records on page load (and AppRepository deduplicates normalized URLs).
+        if (!_state.value.isCarConnected || !titleHint.isNullOrBlank()) {
+            repository.recordWebHistory(
+                title = titleHint ?: cleanUrl.removePrefix("https://").removePrefix("http://").substringBefore('/'),
+                url = cleanUrl,
+                desktopMode = desktopMode
+            )
+        }
         _state.update {
             it.copy(
                 mode = CarDisplayMode.WEB,
                 currentUrl = cleanUrl,
+                currentTitle = titleHint ?: it.currentTitle,
                 desktopMode = desktopMode,
                 isWebFullscreen = false,
                 errorMessage = null
@@ -99,6 +105,19 @@ class CarPlaybackBridge(private val repository: AppRepository) {
             )
         }
         _commands.tryEmit(CarCommand.PlayChannel(channel))
+    }
+
+    fun clearCurrentChannelIfPlaylistDeleted(playlistId: String) {
+        if (_state.value.currentChannel?.playlistId == playlistId) {
+            _state.update { it.copy(currentChannel = null) }
+            repository.updateSettings { settings ->
+                if (settings.lastChannelId != null && repository.getChannelById(settings.lastChannelId) == null) {
+                    settings.copy(lastChannelId = null)
+                } else {
+                    settings
+                }
+            }
+        }
     }
 
     fun playNextChannel() {
@@ -136,19 +155,33 @@ class CarPlaybackBridge(private val repository: AppRepository) {
         _commands.tryEmit(CarCommand.ToggleWebFullscreen)
     }
 
-    fun syncWebPreferences(adBlockEnabled: Boolean, autoFullscreenVideo: Boolean) {
-        _commands.tryEmit(CarCommand.UpdateWebPreferences(adBlockEnabled, autoFullscreenVideo))
+    fun syncWebPreferences(
+        adBlockEnabled: Boolean,
+        autoFullscreenVideo: Boolean,
+        blockPopups: Boolean = repository.settings.value.blockPopups
+    ) {
+        _commands.tryEmit(
+            CarCommand.UpdateWebPreferences(
+                adBlockEnabled = adBlockEnabled,
+                autoFullscreenVideo = autoFullscreenVideo,
+                blockPopups = blockPopups
+            )
+        )
     }
 
     fun recordBlockedAd() {
         _state.update { it.copy(blockedAdsCount = it.blockedAdsCount + 1) }
     }
 
+    fun setZoom(zoomPercent: Int) {
+        val clamped = zoomPercent.coerceIn(75, 200)
+        repository.updateSettings { it.copy(webZoomPercent = clamped) }
+        _state.update { it.copy(webZoomPercent = clamped) }
+        _commands.tryEmit(CarCommand.SetZoom(clamped))
+    }
+
     fun adjustZoom(delta: Int) {
-        val nextZoom = (_state.value.webZoomPercent + delta).coerceIn(75, 200)
-        repository.updateSettings { it.copy(webZoomPercent = nextZoom) }
-        _state.update { it.copy(webZoomPercent = nextZoom) }
-        _commands.tryEmit(CarCommand.SetZoom(nextZoom))
+        setZoom(_state.value.webZoomPercent + delta)
     }
 
     fun cycleAspectMode() {

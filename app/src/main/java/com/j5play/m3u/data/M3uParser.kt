@@ -14,7 +14,7 @@ import java.util.UUID
  */
 object M3uParser {
 
-    private val attrRegex = Regex("""([a-zA-Z0-9_-]+)\s*=\s*"([^"]*)"""")
+    private val attrRegex = Regex("""([a-zA-Z0-9_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')""")
 
     fun parse(
         content: String,
@@ -61,6 +61,15 @@ object M3uParser {
         var pendingTvgId: String? = null
         var pendingUserAgent: String? = null
         var pendingReferrer: String? = null
+
+        fun resetPending() {
+            pendingName = null
+            pendingGroup = null
+            pendingLogo = null
+            pendingTvgId = null
+            pendingUserAgent = null
+            pendingReferrer = null
+        }
 
         for (line in lines) {
             when {
@@ -129,13 +138,13 @@ object M3uParser {
                         )
                     )
 
-                    // Reset per-item metadata
-                    pendingName = null
-                    pendingGroup = null
-                    pendingLogo = null
-                    pendingTvgId = null
-                    pendingUserAgent = null
-                    pendingReferrer = null
+                    resetPending()
+                }
+
+                else -> {
+                    // Non-comment unsupported stream URL (e.g. udp://, rtmp://) — reset pending
+                    // metadata so it never leaks into the next valid channel.
+                    resetPending()
                 }
             }
         }
@@ -145,14 +154,16 @@ object M3uParser {
 
     /**
      * Finds the comma separating #EXTINF attributes from the display name,
-     * ignoring commas that appear inside double-quoted attribute values.
+     * ignoring commas that appear inside quoted attribute values.
      */
     internal fun findMetadataCommaIndex(extInfBody: String): Int {
-        var inQuotes = false
+        var inDoubleQuotes = false
+        var inSingleQuotes = false
         for (i in extInfBody.indices) {
             when (extInfBody[i]) {
-                '"' -> inQuotes = !inQuotes
-                ',' -> if (!inQuotes) return i
+                '"' -> if (!inSingleQuotes) inDoubleQuotes = !inDoubleQuotes
+                '\'' -> if (!inDoubleQuotes) inSingleQuotes = !inSingleQuotes
+                ',' -> if (!inDoubleQuotes && !inSingleQuotes) return i
             }
         }
         return -1
@@ -162,7 +173,7 @@ object M3uParser {
         val result = mutableMapOf<String, String>()
         attrRegex.findAll(metaPart).forEach { match ->
             val key = match.groupValues[1].lowercase()
-            val value = match.groupValues[2].trim()
+            val value = (match.groupValues[2].ifEmpty { match.groupValues[3] }).trim()
             result[key] = value
         }
         return result
@@ -201,7 +212,6 @@ object M3uParser {
         val lower = line.lowercase()
         return lower.startsWith("http://") ||
             lower.startsWith("https://") ||
-            lower.startsWith("rtmp://") ||
             lower.startsWith("rtsp://")
     }
 

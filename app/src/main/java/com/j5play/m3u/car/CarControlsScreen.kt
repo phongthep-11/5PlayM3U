@@ -61,7 +61,7 @@ class CarControlsScreen(carContext: CarContext) : Screen(carContext) {
                     .setOnClickListener {
                         val next = !settings.adBlockEnabled
                         app.repository.updateSettings { it.copy(adBlockEnabled = next) }
-                        carBridge.syncWebPreferences(next, settings.autoFullscreenVideo)
+                        carBridge.syncWebPreferences(next, settings.autoFullscreenVideo, settings.blockPopups)
                         invalidate()
                     }
                     .build()

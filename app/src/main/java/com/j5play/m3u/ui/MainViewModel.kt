@@ -11,12 +11,14 @@ import com.j5play.m3u.data.AppSettings
 import com.j5play.m3u.data.BookmarkItem
 import com.j5play.m3u.data.CarRuntimeState
 import com.j5play.m3u.data.M3uChannel
+import com.j5play.m3u.data.M3uNetworkFetcher
 import com.j5play.m3u.data.M3uPlaylistSource
 import com.j5play.m3u.data.WebHistoryItem
 import com.j5play.m3u.updater.AppUpdateManager
 import com.j5play.m3u.updater.ReleaseUpdateInfo
 import com.j5play.m3u.updater.UpdateUiState
 import com.j5play.m3u.web.WebAdBlocker
+import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -231,11 +233,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 try {
                     val resolver = app.contentResolver
                     val displayName = resolveDisplayName(uri)
-                    val content = resolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
-                        it.readText()
-                    } ?: return@withContext Result.failure<M3uPlaylistSource>(
-                        IllegalStateException("อ่านไฟล์ไม่ได้")
-                    )
+                    val input = resolver.openInputStream(uri)
+                        ?: return@withContext Result.failure<M3uPlaylistSource>(
+                            IllegalStateException("อ่านไฟล์ไม่ได้")
+                        )
+
+                    val out = ByteArrayOutputStream()
+                    input.use { stream ->
+                        val buffer = ByteArray(8192)
+                        var totalBytes = 0
+                        while (true) {
+                            val read = stream.read(buffer)
+                            if (read < 0) break
+                            totalBytes += read
+                            if (totalBytes > M3uNetworkFetcher.MAX_BYTES) {
+                                return@withContext Result.failure<M3uPlaylistSource>(
+                                    IllegalStateException("ไฟล์ M3U มีขนาดใหญ่เกิน 15 MB")
+                                )
+                            }
+                            out.write(buffer, 0, read)
+                        }
+                    }
+
+                    val content = out.toString(Charsets.UTF_8.name())
                     repository.importPlaylistFromText(
                         name = displayName?.substringBeforeLast('.') ?: "ไฟล์ M3U",
                         content = content,
@@ -278,6 +298,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deletePlaylist(playlistId: String) {
         repository.deletePlaylist(playlistId)
+        carBridge.clearCurrentChannelIfPlaylistDeleted(playlistId)
         notify("ลบเพลย์ลิสต์แล้ว")
     }
 
@@ -295,14 +316,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateHomeUrl(url: String) {
         if (url.isBlank()) return
-        repository.updateSettings { it.copy(homeUrl = url.trim()) }
+        val normalized = M3uNetworkFetcher.normalizeUrl(url)
+        repository.updateSettings { it.copy(homeUrl = normalized) }
         notify("บันทึกหน้าแรกเว็บแล้ว")
     }
 
     fun updateDefaultZoom(zoom: Int) {
-        val clamped = zoom.coerceIn(75, 200)
-        repository.updateSettings { it.copy(webZoomPercent = clamped) }
-        carBridge.adjustZoom(clamped - carState.value.webZoomPercent)
+        carBridge.setZoom(zoom)
     }
 
     fun updateDefaultDesktopMode(enabled: Boolean) {
@@ -311,17 +331,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateBlockPopups(enabled: Boolean) {
         repository.updateSettings { it.copy(blockPopups = enabled) }
+        carBridge.syncWebPreferences(
+            adBlockEnabled = settings.value.adBlockEnabled,
+            autoFullscreenVideo = settings.value.autoFullscreenVideo,
+            blockPopups = enabled
+        )
+        notify(if (enabled) "เปิดบล็อกป๊อปอัปแล้ว" else "ปิดบล็อกป๊อปอัปแล้ว")
     }
 
     fun updateAdBlockEnabled(enabled: Boolean) {
         repository.updateSettings { it.copy(adBlockEnabled = enabled) }
-        carBridge.syncWebPreferences(enabled, settings.value.autoFullscreenVideo)
+        carBridge.syncWebPreferences(
+            adBlockEnabled = enabled,
+            autoFullscreenVideo = settings.value.autoFullscreenVideo,
+            blockPopups = settings.value.blockPopups
+        )
         notify(if (enabled) "เปิดตัวกรองโฆษณาเว็บแล้ว" else "ปิดตัวกรองโฆษณาเว็บแล้ว")
     }
 
     fun updateAutoFullscreenVideo(enabled: Boolean) {
         repository.updateSettings { it.copy(autoFullscreenVideo = enabled) }
-        carBridge.syncWebPreferences(settings.value.adBlockEnabled, enabled)
+        carBridge.syncWebPreferences(
+            adBlockEnabled = settings.value.adBlockEnabled,
+            autoFullscreenVideo = enabled,
+            blockPopups = settings.value.blockPopups
+        )
         notify(if (enabled) "เปิดเต็มจอวิดีโออัตโนมัติแล้ว" else "ปิดเต็มจอวิดีโออัตโนมัติแล้ว")
     }
 
@@ -340,6 +374,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun closePreview() {
         _previewTarget.value = null
+    }
+
+    fun showToastMessage(message: String) {
+        notify(message)
     }
 
     private fun resolveDisplayName(uri: Uri): String? {

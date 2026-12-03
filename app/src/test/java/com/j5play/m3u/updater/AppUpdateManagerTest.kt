@@ -66,4 +66,12 @@ class AppUpdateManagerTest {
         assertFalse(info.isNewerAvailable)
         assertNull(info.apkDownloadUrl)
     }
+
+    @Test
+    fun enforcesHttpsDownloadUrls() {
+        assertTrue(AppUpdateManager.isHttpsUrl("https://github.com/phongthep-11/5PlayM3U/releases/download/v1.1.1/app.apk"))
+        assertFalse(AppUpdateManager.isHttpsUrl("http://example.com/app.apk"))
+        assertFalse(AppUpdateManager.isHttpsUrl("file:///sdcard/app.apk"))
+        assertFalse(AppUpdateManager.isHttpsUrl(null))
+    }
 }

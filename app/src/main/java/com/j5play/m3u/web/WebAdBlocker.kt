@@ -9,6 +9,8 @@ import java.net.URLEncoder
  */
 object WebAdBlocker {
 
+    private val ipv4HostRegex = Regex("""^\d{1,3}(\.\d{1,3}){3}(:\d+)?(/.*)?$""")
+
     private val blockedDomains: Set<String> = setOf(
         "doubleclick.net",
         "googlesyndication.com",
@@ -113,7 +115,7 @@ object WebAdBlocker {
     }
 
     /**
-     * Resolves free-form user input into either a direct URL (if it looks like a URL/domain)
+     * Resolves free-form user input into either a direct URL (if it looks like a URL/domain/IP)
      * or a YouTube search URL (if the user typed plain keywords).
      */
     fun resolveUrlOrYouTubeSearch(input: String): String {
@@ -123,6 +125,9 @@ object WebAdBlocker {
             trimmed.startsWith("https://", ignoreCase = true)
         ) {
             return trimmed
+        }
+        if (ipv4HostRegex.matches(trimmed)) {
+            return "http://$trimmed"
         }
         val looksLikeDomain = !trimmed.contains(' ') &&
             trimmed.contains('.') &&
@@ -135,8 +140,7 @@ object WebAdBlocker {
     }
 
     /**
-     * Lightweight cosmetic CSS script to hide common banner ad containers
-     * and support clean theater/immersive video fullscreen on Android Auto WebView.
+     * Lightweight cosmetic CSS script to hide common banner ad containers.
      */
     fun cosmeticAdCleanJs(): String = """
         (function() {
@@ -159,7 +163,7 @@ object WebAdBlocker {
 
     /**
      * Injects a lightweight toggleable immersive-video stylesheet + auto-fullscreen hook
-     * so YouTube / HTML5 <video> fills the car display cleanly without breaking WebView controls.
+     * with SPA navigation cleanup so YouTube back navigation never leaves a stuck overlay.
      */
     fun installVideoFullscreenHelperJs(autoFullscreen: Boolean): String = """
         (function() {
@@ -178,10 +182,20 @@ object WebAdBlocker {
               (document.head || document.documentElement).appendChild(st);
             }
 
+            window.__j5IsYouTubeWatchPage = function() {
+              return location.hostname.indexOf('youtube.com') === -1 ||
+                location.pathname.indexOf('/watch') === 0 ||
+                location.pathname.indexOf('/shorts') === 0;
+            };
+
             window.__j5FindVideoContainer = function() {
               var ytPlayer = document.querySelector('#player-container-id, #movie_player, .html5-video-player');
               if (ytPlayer) return ytPlayer;
               return document.querySelector('video');
+            };
+
+            window.__j5IsImmersiveFullscreen = function() {
+              return document.body && document.body.classList.contains('j5-immersive-video');
             };
 
             window.__j5SetImmersiveFullscreen = function(enable) {
@@ -194,13 +208,24 @@ object WebAdBlocker {
                 document.body.classList.add('j5-immersive-video');
                 return true;
               } else {
-                document.body.classList.remove('j5-immersive-video');
+                if (document.body) {
+                  document.body.classList.remove('j5-immersive-video');
+                }
                 return false;
               }
             };
 
+            window.__j5ExitImmersiveFullscreen = function() {
+              var wasActive = window.__j5IsImmersiveFullscreen();
+              window.__j5SetImmersiveFullscreen(false);
+              if (wasActive && window.J5CarBridge && window.J5CarBridge.onFullscreenChanged) {
+                window.J5CarBridge.onFullscreenChanged(false);
+              }
+              return wasActive;
+            };
+
             window.__j5ToggleImmersiveFullscreen = function() {
-              var active = document.body.classList.contains('j5-immersive-video');
+              var active = window.__j5IsImmersiveFullscreen();
               return window.__j5SetImmersiveFullscreen(!active);
             };
 
@@ -211,17 +236,24 @@ object WebAdBlocker {
               document.addEventListener('play', function(ev) {
                 if (!window.__j5AutoFsEnabled) return;
                 if (ev.target && ev.target.tagName === 'VIDEO') {
-                  var isWatchPage = location.hostname.indexOf('youtube.com') === -1 ||
-                    location.pathname.indexOf('/watch') === 0 ||
-                    location.pathname.indexOf('/shorts') === 0;
-                  if (isWatchPage && !document.body.classList.contains('j5-immersive-video')) {
-                    window.__j5SetImmersiveFullscreen(true);
-                    if (window.J5CarBridge && window.J5CarBridge.onFullscreenChanged) {
+                  if (window.__j5IsYouTubeWatchPage() && !window.__j5IsImmersiveFullscreen()) {
+                    var ok = window.__j5SetImmersiveFullscreen(true);
+                    if (ok && window.J5CarBridge && window.J5CarBridge.onFullscreenChanged) {
                       window.J5CarBridge.onFullscreenChanged(true);
                     }
                   }
                 }
               }, true);
+
+              var cleanupOnNav = function() {
+                if (!window.__j5IsYouTubeWatchPage() && window.__j5IsImmersiveFullscreen()) {
+                  window.__j5ExitImmersiveFullscreen();
+                }
+              };
+              window.addEventListener('popstate', cleanupOnNav);
+              window.addEventListener('hashchange', cleanupOnNav);
+              window.addEventListener('yt-navigate-start', cleanupOnNav);
+              window.addEventListener('yt-navigate-finish', cleanupOnNav);
             }
           } catch(e) {}
         })();

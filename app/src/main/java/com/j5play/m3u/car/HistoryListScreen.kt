@@ -14,16 +14,16 @@ import com.j5play.m3u.J5Application
 import com.j5play.m3u.R
 
 /**
- * Car-friendly recent web & YouTube browsing history screen with safe list pagination.
+ * Car-friendly recent web & YouTube browsing history screen with in-place pagination.
  */
 class HistoryListScreen(
-    carContext: CarContext,
-    private val pageIndex: Int = 0
+    carContext: CarContext
 ) : Screen(carContext) {
 
     private val app = J5Application.from(carContext)
     private val repository = app.repository
     private val carBridge = app.carBridge
+    private var pageIndex: Int = 0
 
     override fun onGetTemplate(): Template {
         val history = repository.webHistory.value
@@ -33,11 +33,26 @@ class HistoryListScreen(
         if (history.isEmpty()) {
             listBuilder.setNoItemsMessage("ยังไม่มีประวัติการเข้าชมเว็บหรือ YouTube")
         } else {
-            val pageSize = (maxItems - 1).coerceAtLeast(1)
-            val start = (pageIndex * pageSize).coerceAtMost(history.size)
-            val end = (start + pageSize).coerceAtMost(history.size)
+            val slice = CarListPaginator.computePage(
+                totalItems = history.size,
+                pageIndex = pageIndex,
+                maxListItems = maxItems
+            )
+            pageIndex = slice.pageIndex
 
-            for (i in start until end) {
+            if (slice.hasPrev) {
+                listBuilder.addItem(
+                    Row.Builder()
+                        .setTitle("← ประวัติก่อนหน้า (หน้า ${slice.pageIndex})")
+                        .setOnClickListener {
+                            pageIndex = (slice.pageIndex - 1).coerceAtLeast(0)
+                            invalidate()
+                        }
+                        .build()
+                )
+            }
+
+            for (i in slice.startIndex until slice.endIndexExclusive) {
                 val item = history[i]
                 listBuilder.addItem(
                     Row.Builder()
@@ -52,13 +67,14 @@ class HistoryListScreen(
                 )
             }
 
-            if (end < history.size) {
+            if (slice.hasNext) {
+                val remaining = history.size - slice.endIndexExclusive
                 listBuilder.addItem(
                     Row.Builder()
-                        .setTitle("ดูประวัติเพิ่มเติม (${history.size - end})...")
-                        .setBrowsable(true)
+                        .setTitle("ดูประวัติเพิ่มเติม ($remaining) →")
                         .setOnClickListener {
-                            screenManager.push(HistoryListScreen(carContext, pageIndex = pageIndex + 1))
+                            pageIndex = slice.pageIndex + 1
+                            invalidate()
                         }
                         .build()
                 )
@@ -75,9 +91,9 @@ class HistoryListScreen(
     private fun resolveMaxListItems(): Int {
         return if (carContext.carAppApiLevel >= 2) {
             try {
-                carContext.getCarService(ConstraintManager::class.java)
+                val limit = carContext.getCarService(ConstraintManager::class.java)
                     .getContentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST)
-                    .coerceAtLeast(6)
+                if (limit > 0) limit else 6
             } catch (_: Exception) {
                 6
             }

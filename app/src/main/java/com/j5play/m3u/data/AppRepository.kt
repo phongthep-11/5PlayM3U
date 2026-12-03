@@ -1,6 +1,7 @@
 package com.j5play.m3u.data
 
 import android.content.Context
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -10,6 +11,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.Executors
 
 class AppRepository(context: Context) {
 
@@ -21,6 +23,9 @@ class AppRepository(context: Context) {
     private val settingsFile = File(storageDir, "settings.json")
 
     private val lock = Any()
+    private val ioExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "j5-repo-io").apply { isDaemon = true }
+    }
 
     private val _bookmarks = MutableStateFlow<List<BookmarkItem>>(emptyList())
     val bookmarks: StateFlow<List<BookmarkItem>> = _bookmarks.asStateFlow()
@@ -47,7 +52,7 @@ class AppRepository(context: Context) {
             if (loadedBookmarks.isEmpty() && !bookmarksFile.exists()) {
                 val defaults = defaultBookmarks()
                 _bookmarks.value = defaults
-                writeBookmarks(defaults)
+                persistBookmarksAsync(defaults)
             } else {
                 _bookmarks.value = loadedBookmarks
             }
@@ -58,8 +63,8 @@ class AppRepository(context: Context) {
                 val (demoPlaylist, demoChannels) = createDemoPlaylist()
                 _playlists.value = listOf(demoPlaylist)
                 _channels.value = demoChannels
-                writePlaylists(_playlists.value)
-                writeChannels(_channels.value)
+                persistPlaylistsAsync(_playlists.value)
+                persistChannelsAsync(_channels.value)
             } else {
                 _playlists.value = loadedPlaylists
                 _channels.value = loadedChannels
@@ -80,20 +85,22 @@ class AppRepository(context: Context) {
             category = category.trim().ifBlank { "เว็บ" },
             desktopMode = desktopMode
         )
-        synchronized(lock) {
-            val updated = listOf(item) + _bookmarks.value
-            _bookmarks.value = updated
-            writeBookmarks(updated)
+        val updated = synchronized(lock) {
+            val next = listOf(item) + _bookmarks.value
+            _bookmarks.value = next
+            next
         }
+        persistBookmarksAsync(updated)
         return item
     }
 
     fun deleteBookmark(id: String) {
-        synchronized(lock) {
-            val updated = _bookmarks.value.filterNot { it.id == id }
-            _bookmarks.value = updated
-            writeBookmarks(updated)
+        val updated = synchronized(lock) {
+            val next = _bookmarks.value.filterNot { it.id == id }
+            _bookmarks.value = next
+            next
         }
+        persistBookmarksAsync(updated)
     }
 
     // ---- Web History ----
@@ -101,38 +108,52 @@ class AppRepository(context: Context) {
     fun recordWebHistory(title: String, url: String, desktopMode: Boolean = false) {
         val cleanUrl = url.trim()
         if (cleanUrl.isBlank() || cleanUrl.startsWith("about:", ignoreCase = true)) return
-        val cleanTitle = title.trim().ifBlank {
-            cleanUrl.removePrefix("https://").removePrefix("http://").substringBefore('/')
-        }
-        synchronized(lock) {
+        val normalizedKey = normalizeHistoryKey(cleanUrl)
+        val hostFallback = cleanUrl.removePrefix("https://").removePrefix("http://").substringBefore('/')
+        val incomingTitle = title.trim().ifBlank { hostFallback }
+
+        val updated = synchronized(lock) {
+            val existingMatch = _webHistory.value.firstOrNull {
+                normalizeHistoryKey(it.url) == normalizedKey
+            }
+            val looksGeneric = incomingTitle.equals(cleanUrl, ignoreCase = true) ||
+                incomingTitle.equals(hostFallback, ignoreCase = true)
+            val resolvedTitle = if (looksGeneric && existingMatch != null && existingMatch.title.isNotBlank()) {
+                existingMatch.title
+            } else {
+                incomingTitle
+            }
+
             val existingWithoutSameUrl = _webHistory.value.filterNot {
-                it.url.equals(cleanUrl, ignoreCase = true)
+                normalizeHistoryKey(it.url) == normalizedKey
             }
             val item = WebHistoryItem(
-                title = cleanTitle,
+                title = resolvedTitle,
                 url = cleanUrl,
                 desktopMode = desktopMode,
                 visitedAtMillis = System.currentTimeMillis()
             )
-            val updated = (listOf(item) + existingWithoutSameUrl).take(MAX_HISTORY_ITEMS)
-            _webHistory.value = updated
-            writeHistory(updated)
+            val next = (listOf(item) + existingWithoutSameUrl).take(MAX_HISTORY_ITEMS)
+            _webHistory.value = next
+            next
         }
+        persistHistoryAsync(updated)
     }
 
     fun deleteHistoryItem(id: String) {
-        synchronized(lock) {
-            val updated = _webHistory.value.filterNot { it.id == id }
-            _webHistory.value = updated
-            writeHistory(updated)
+        val updated = synchronized(lock) {
+            val next = _webHistory.value.filterNot { it.id == id }
+            _webHistory.value = next
+            next
         }
+        persistHistoryAsync(updated)
     }
 
     fun clearWebHistory() {
         synchronized(lock) {
             _webHistory.value = emptyList()
-            writeHistory(emptyList())
         }
+        persistHistoryAsync(emptyList())
     }
 
     // ---- M3U Playlists & Channels ----
@@ -180,12 +201,11 @@ class AppRepository(context: Context) {
             url = normalizedUrl,
             group = group.trim().ifBlank { "ช่องที่เพิ่มเอง" }
         )
-        synchronized(lock) {
-            val updatedChannels = listOf(channel) + _channels.value
-            _channels.value = updatedChannels
-            writeChannels(updatedChannels)
+        val (updatedPlaylists, updatedChannels) = synchronized(lock) {
+            val nextChannels = listOf(channel) + _channels.value
+            _channels.value = nextChannels
 
-            val manualCount = updatedChannels.count { it.playlistId == manualPlaylistId }
+            val manualCount = nextChannels.count { it.playlistId == manualPlaylistId }
             val existingIdx = _playlists.value.indexOfFirst { it.id == manualPlaylistId }
             val manualPlaylist = M3uPlaylistSource(
                 id = manualPlaylistId,
@@ -193,14 +213,16 @@ class AppRepository(context: Context) {
                 channelCount = manualCount,
                 updatedAtMillis = System.currentTimeMillis()
             )
-            val updatedPlaylists = if (existingIdx >= 0) {
+            val nextPlaylists = if (existingIdx >= 0) {
                 _playlists.value.toMutableList().apply { set(existingIdx, manualPlaylist) }
             } else {
                 listOf(manualPlaylist) + _playlists.value
             }
-            _playlists.value = updatedPlaylists
-            writePlaylists(updatedPlaylists)
+            _playlists.value = nextPlaylists
+            nextPlaylists to nextChannels
         }
+        persistPlaylistsAsync(updatedPlaylists)
+        persistChannelsAsync(updatedChannels)
         return channel
     }
 
@@ -223,14 +245,15 @@ class AppRepository(context: Context) {
     }
 
     fun deletePlaylist(playlistId: String) {
-        synchronized(lock) {
-            val updatedPlaylists = _playlists.value.filterNot { it.id == playlistId }
-            val updatedChannels = _channels.value.filterNot { it.playlistId == playlistId }
-            _playlists.value = updatedPlaylists
-            _channels.value = updatedChannels
-            writePlaylists(updatedPlaylists)
-            writeChannels(updatedChannels)
+        val (updatedPlaylists, updatedChannels) = synchronized(lock) {
+            val nextPlaylists = _playlists.value.filterNot { it.id == playlistId }
+            val nextChannels = _channels.value.filterNot { it.playlistId == playlistId }
+            _playlists.value = nextPlaylists
+            _channels.value = nextChannels
+            nextPlaylists to nextChannels
         }
+        persistPlaylistsAsync(updatedPlaylists)
+        persistChannelsAsync(updatedChannels)
     }
 
     fun getChannelById(id: String?): M3uChannel? {
@@ -279,29 +302,31 @@ class AppRepository(context: Context) {
             updatedAtMillis = System.currentTimeMillis()
         )
 
-        synchronized(lock) {
+        val (updatedPlaylists, updatedChannels) = synchronized(lock) {
             val otherPlaylists = _playlists.value.filterNot { it.id == playlistId }
             val otherChannels = _channels.value.filterNot { it.playlistId == playlistId }
 
-            val updatedPlaylists = listOf(playlist) + otherPlaylists
-            val updatedChannels = parsed + otherChannels
+            val nextPlaylists = listOf(playlist) + otherPlaylists
+            val nextChannels = parsed + otherChannels
 
-            _playlists.value = updatedPlaylists
-            _channels.value = updatedChannels
-            writePlaylists(updatedPlaylists)
-            writeChannels(updatedChannels)
+            _playlists.value = nextPlaylists
+            _channels.value = nextChannels
+            nextPlaylists to nextChannels
         }
+        persistPlaylistsAsync(updatedPlaylists)
+        persistChannelsAsync(updatedChannels)
         return Result.success(playlist)
     }
 
     // ---- Settings ----
 
     fun updateSettings(transform: (AppSettings) -> AppSettings) {
-        synchronized(lock) {
-            val updated = transform(_settings.value)
-            _settings.value = updated
-            writeSettings(updated)
+        val updated = synchronized(lock) {
+            val next = transform(_settings.value)
+            _settings.value = next
+            next
         }
+        persistSettingsAsync(updated)
     }
 
     // ---- Defaults ----
@@ -378,6 +403,57 @@ class AppRepository(context: Context) {
         return playlist to demoChannels
     }
 
+    // ---- Async Atomic JSON Persistence ----
+
+    private fun persistBookmarksAsync(items: List<BookmarkItem>) {
+        ioExecutor.execute {
+            runCatching { writeBookmarks(items) }
+                .onFailure { Log.w(TAG, "Failed writing bookmarks", it) }
+        }
+    }
+
+    private fun persistHistoryAsync(items: List<WebHistoryItem>) {
+        ioExecutor.execute {
+            runCatching { writeHistory(items) }
+                .onFailure { Log.w(TAG, "Failed writing history", it) }
+        }
+    }
+
+    private fun persistPlaylistsAsync(items: List<M3uPlaylistSource>) {
+        ioExecutor.execute {
+            runCatching { writePlaylists(items) }
+                .onFailure { Log.w(TAG, "Failed writing playlists", it) }
+        }
+    }
+
+    private fun persistChannelsAsync(items: List<M3uChannel>) {
+        ioExecutor.execute {
+            runCatching { writeChannels(items) }
+                .onFailure { Log.w(TAG, "Failed writing channels", it) }
+        }
+    }
+
+    private fun persistSettingsAsync(s: AppSettings) {
+        ioExecutor.execute {
+            runCatching { writeSettings(s) }
+                .onFailure { Log.w(TAG, "Failed writing settings", it) }
+        }
+    }
+
+    private fun writeTextAtomic(target: File, content: String) {
+        val parent = target.parentFile ?: storageDir
+        if (!parent.exists()) parent.mkdirs()
+        val tmp = File(parent, "${target.name}.tmp")
+        tmp.writeText(content, Charsets.UTF_8)
+        if (!tmp.renameTo(target)) {
+            if (target.exists()) target.delete()
+            if (!tmp.renameTo(target)) {
+                target.writeText(content, Charsets.UTF_8)
+                tmp.delete()
+            }
+        }
+    }
+
     // ---- JSON Serialization ----
 
     private fun readBookmarks(): List<BookmarkItem> {
@@ -412,7 +488,7 @@ class AppRepository(context: Context) {
                 }
             )
         }
-        bookmarksFile.writeText(arr.toString())
+        writeTextAtomic(bookmarksFile, arr.toString())
     }
 
     private fun readPlaylists(): List<M3uPlaylistSource> {
@@ -449,7 +525,7 @@ class AppRepository(context: Context) {
                 }
             )
         }
-        playlistsFile.writeText(arr.toString())
+        writeTextAtomic(playlistsFile, arr.toString())
     }
 
     private fun readChannels(): List<M3uChannel> {
@@ -492,7 +568,7 @@ class AppRepository(context: Context) {
                 }
             )
         }
-        channelsFile.writeText(arr.toString())
+        writeTextAtomic(channelsFile, arr.toString())
     }
 
     private fun readSettings(): AppSettings {
@@ -536,7 +612,7 @@ class AppRepository(context: Context) {
             put("lastChannelId", s.lastChannelId ?: "")
             put("aspectMode", s.aspectMode.name)
         }
-        settingsFile.writeText(obj.toString())
+        writeTextAtomic(settingsFile, obj.toString())
     }
 
     private fun readHistory(): List<WebHistoryItem> {
@@ -571,10 +647,15 @@ class AppRepository(context: Context) {
                 }
             )
         }
-        historyFile.writeText(arr.toString())
+        writeTextAtomic(historyFile, arr.toString())
     }
 
     companion object {
+        private const val TAG = "J5AppRepository"
         private const val MAX_HISTORY_ITEMS = 50
+
+        internal fun normalizeHistoryKey(url: String): String {
+            return url.trim().trimEnd('/').lowercase()
+        }
     }
 }

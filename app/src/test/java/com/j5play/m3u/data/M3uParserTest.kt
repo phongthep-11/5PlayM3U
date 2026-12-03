@@ -101,5 +101,39 @@ class M3uParserTest {
     fun normalizesUrlsWithoutScheme() {
         assertEquals("https://m.youtube.com", M3uNetworkFetcher.normalizeUrl("m.youtube.com"))
         assertEquals("http://192.168.1.10/list.m3u", M3uNetworkFetcher.normalizeUrl("http://192.168.1.10/list.m3u"))
+        assertEquals("rtsp://192.168.1.20:554/stream1", M3uNetworkFetcher.normalizeUrl("rtsp://192.168.1.20:554/stream1"))
+    }
+
+    @Test
+    fun doesNotLeakMetadataAcrossUnsupportedStreamUrls() {
+        val sample = """
+            #EXTM3U
+            #EXTINF:-1 group-title="UDP Group",Broken UDP Channel
+            #EXTVLCOPT:http-user-agent=LeakyUA/1.0
+            udp://239.0.0.1:1234
+            https://example.com/live/clean_channel.m3u8
+        """.trimIndent()
+
+        val channels = M3uParser.parse(sample, playlistId = "pl-leak")
+        assertEquals(1, channels.size)
+        val ch = channels[0]
+        assertEquals("clean channel", ch.name)
+        assertEquals("ทั่วไป", ch.group)
+        assertNull(ch.userAgent)
+    }
+
+    @Test
+    fun supportsRtspStreamsAndSingleQuotedAttributes() {
+        val sample = """
+            #EXTM3U
+            #EXTINF:-1 group-title='กล้องวงจรปิด',Front Cam
+            rtsp://192.168.1.50:554/h264
+        """.trimIndent()
+
+        val channels = M3uParser.parse(sample, playlistId = "pl-rtsp")
+        assertEquals(1, channels.size)
+        assertEquals("Front Cam", channels[0].name)
+        assertEquals("กล้องวงจรปิด", channels[0].group)
+        assertEquals("rtsp://192.168.1.50:554/h264", channels[0].url)
     }
 }

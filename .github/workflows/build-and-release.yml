@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       release_version:
-        description: 'Optional version name (e.g. 1.0.1)'
+        description: 'Optional version name (e.g. 1.1.1)'
         required: false
         default: ''
 
@@ -38,14 +38,16 @@ jobs:
       - name: Compute version metadata
         id: version
         shell: bash
+        env:
+          INPUT_RELEASE_VERSION: ${{ github.event.inputs.release_version }}
         run: |
           if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
             RAW="${GITHUB_REF_NAME#v}"
-          elif [[ -n "${{ github.event.inputs.release_version }}" ]]; then
-            RAW="${{ github.event.inputs.release_version }}"
-            RAW="${RAW#v}"
+          elif [[ -n "${INPUT_RELEASE_VERSION}" ]]; then
+            RAW="${INPUT_RELEASE_VERSION#v}"
           else
-            RAW="1.0.0"
+            RAW="$(grep -Eo '\?: "[0-9]+\.[0-9]+\.[0-9]+"' app/build.gradle.kts | head -n1 | sed -E 's/.*"(.*)"/\1/')"
+            RAW="${RAW:-1.1.1}"
           fi
           IFS='.' read -r MAJOR MINOR PATCH <<< "${RAW%%-*}"
           MAJOR=${MAJOR:-1}
@@ -69,35 +71,36 @@ jobs:
             echo "Release keystore decoded."
           else
             echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "No SIGNING_KEY_BASE64 secret found; using debug signing fallback."
+            echo "::warning::SIGNING_KEY_BASE64 secret is not configured; falling back to ephemeral debug keystore (in-place APK updates across releases and Play Console uploads require a persistent release keystore)."
           fi
 
       - name: Run Unit Tests
         run: ./gradlew testDebugUnitTest --no-daemon
 
-      - name: Build Release APK
+      - name: Build Release APK & AAB
         env:
           SIGNING_KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: |
-          ./gradlew assembleRelease \
-            -PappVersionName=${{ steps.version.outputs.name }} \
-            -PappVersionCode=${{ steps.version.outputs.code }} \
+          ./gradlew assembleRelease bundleRelease \
+            -PappVersionName="${{ steps.version.outputs.name }}" \
+            -PappVersionCode="${{ steps.version.outputs.code }}" \
             --no-daemon
 
-      - name: Prepare named APK artifact
+      - name: Prepare named APK & AAB artifacts
         run: |
           mkdir -p dist
           cp app/build/outputs/apk/release/app-release.apk "dist/J5PlayM3U-v${{ steps.version.outputs.name }}-release.apk"
+          cp app/build/outputs/bundle/release/app-release.aab "dist/J5PlayM3U-v${{ steps.version.outputs.name }}-release.aab"
           ls -lh dist/
 
-      - name: Upload APK workflow artifact
+      - name: Upload APK & AAB workflow artifacts
         uses: actions/upload-artifact@v4
         with:
           name: J5PlayM3U-v${{ steps.version.outputs.name }}
-          path: dist/*.apk
+          path: dist/*
 
       - name: Publish GitHub Release (on version tag v*)
         if: startsWith(github.ref, 'refs/tags/v')
@@ -105,4 +108,4 @@ jobs:
         with:
           name: "J5PlayM3U ${{ github.ref_name }}"
           generate_release_notes: true
-          files: dist/*.apk
+          files: dist/*
