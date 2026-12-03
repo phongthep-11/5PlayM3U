@@ -33,9 +33,9 @@ val hasReleaseKeystore = !signingStorePath.isNullOrBlank() &&
     !signingKeyPassword.isNullOrBlank()
 
 val resolvedVersionName: String =
-    (project.findProperty("appVersionName") as? String)?.takeIf { it.isNotBlank() } ?: "1.1.3"
+    (project.findProperty("appVersionName") as? String)?.takeIf { it.isNotBlank() } ?: "1.2.0"
 val resolvedVersionCode: Int =
-    (project.findProperty("appVersionCode") as? String)?.toIntOrNull() ?: 10103
+    (project.findProperty("appVersionCode") as? String)?.toIntOrNull() ?: 10200
 
 android {
     namespace = "com.j5play.m3u"
@@ -116,11 +116,12 @@ dependencies {
     implementation(libs.androidx.car.app)
     implementation(libs.androidx.car.app.projected)
 
-    // Media3 (ExoPlayer) for M3U / HLS / DASH / RTSP / MPEG-TS streaming
+    // Media3 (ExoPlayer + MediaLibraryService) for M3U / HLS / DASH / RTSP / Android Auto Audio
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.exoplayer.hls)
     implementation(libs.androidx.media3.exoplayer.dash)
     implementation(libs.androidx.media3.exoplayer.rtsp)
+    implementation(libs.androidx.media3.session)
     implementation(libs.androidx.media3.ui)
     implementation(libs.androidx.media3.datasource)
 

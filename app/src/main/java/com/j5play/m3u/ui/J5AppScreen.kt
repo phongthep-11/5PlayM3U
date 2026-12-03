@@ -1362,9 +1362,7 @@ private fun SettingsAndGuideTab(
         )
 
         Card(
-            colors = CardDefaults.cardColors(
-                containerColor = if (diagnosticReport.likelyHiddenBySideloadPolicy) Color(0xFF261C14) else EvSurface
-            ),
+            colors = CardDefaults.cardColors(containerColor = EvSurface),
             shape = RoundedCornerShape(16.dp)
         ) {
             Column(
@@ -1375,22 +1373,27 @@ private fun SettingsAndGuideTab(
                     text = "ตรวจสอบความพร้อม Android Auto",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (diagnosticReport.likelyHiddenBySideloadPolicy) EvAmber else EvCyan
+                    color = EvCyan
                 )
                 Text(
                     text = "• ระบบปฏิบัติการ: ${diagnosticReport.androidVersionLabel} (API ${diagnosticReport.sdkInt})\n" +
                         "• แอป Android Auto: ${if (diagnosticReport.androidAutoInstalled) "ติดตั้งแล้ว (${diagnosticReport.androidAutoVersion ?: "ไม่ทราบเวอร์ชัน"})" else "ไม่พบในเครื่อง"}\n" +
-                        "• บริการจอรถ (CarAppService): ${if (diagnosticReport.carServiceRegistered) "ลงทะเบียนพร้อมใช้งาน" else "ไม่พบการลงทะเบียน"}\n" +
+                        "• โหมดเสียง M3U บนจอรถ (MediaBrowserService): ${if (diagnosticReport.mediaServiceRegistered) "พร้อมใช้งานฟรี (เมื่อเปิด Unknown sources)" else "ไม่พบการลงทะเบียน"}\n" +
+                        "• โหมดจอภาพ Video/Web (CarAppService): ${if (diagnosticReport.carServiceRegistered) "ลงทะเบียนแล้ว" else "ไม่พบการลงทะเบียน"}\n" +
                         "• แหล่งที่ติดตั้งแอป: ${if (diagnosticReport.isInstalledFromPlayStore) "Google Play Store" else "ติดตั้งจากไฟล์ APK โดยตรง (${diagnosticReport.installerPackage ?: "sideload"})"}",
                     style = MaterialTheme.typography.bodySmall,
                     color = EvTextSecondary
                 )
+                if (diagnosticReport.mediaServiceRegistered) {
+                    Text(
+                        text = "โหมดเสียง M3U / วิทยุ / ข่าว (ฟรีบนจอรถจริง): เปิด Developer settings ของ Android Auto → ติ๊ก \"Unknown sources\" และติ๊ก J5PlayM3U ใน \"ปรับแต่งตัวเปิดแอป (Customize launcher)\" แล้วเชื่อมต่อรถเพื่อเปิดฟังเสียงช่อง M3U และกดเปลี่ยนช่องจากพวงมาลัยได้ทันที",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = EvEmerald
+                    )
+                }
                 if (diagnosticReport.likelyHiddenBySideloadPolicy) {
                     Text(
-                        text = "คำเตือนสำหรับ Android 14 / 15 / 16: Android Auto จำกัดไม่ให้แอป CarAppService (Navigation/Template) ที่ติดตั้งจากไฟล์ APK โดยตรงแสดงไอคอนบนจอรถจริง แม้จะติ๊ก \"Unknown sources\" แล้ว (Unknown sources ใช้ได้เฉพาะแอปสื่อเสียง/ข้อความ)\n" +
-                            "วิธีที่รองรับอย่างเป็นทางการ:\n" +
-                            "1. ทดสอบบนรถจริง: อัปโหลดไฟล์ .aab ที่ได้จาก GitHub Actions ขึ้น Google Play Console (Internal Testing / Internal App Sharing) แล้วติดตั้งผ่าน Play Store\n" +
-                            "2. ทดสอบบนคอมพิวเตอร์: ใช้ Android Auto Desktop Head Unit (DHU) ผ่านสาย USB ได้ทันที",
+                        text = "หมายเหตุสำหรับโหมดภาพวิดีโอ/YouTube บน Android 14+: Android Auto ซ่อนบริการ CarAppService ที่ติดตั้งแบบ APK โดยตรง (หากต้องการจอภาพบนรถจริงต้องติดตั้งผ่าน Play Console Internal Testing หรือใช้กล่อง Android AI Box)",
                         style = MaterialTheme.typography.bodySmall,
                         color = EvAmber
                     )
@@ -1518,9 +1521,9 @@ private fun SettingsAndGuideTab(
                 Text(
                     text = "1. เปิดตั้งค่า Android Auto บนมือถือ -> เลื่อนลงล่างสุดแตะที่ \"Version\" ซ้ำ 10 ครั้งเพื่อเปิดโหมด Developer Settings\n" +
                         "2. กดเมนู 3 จุดมุมขวาบน -> เลือก Developer settings -> ตั้ง Application mode เป็น \"Developer\" และติ๊กเปิด \"Unknown sources\"\n" +
-                        "3. ตรวจสอบในเมนู \"ปรับแต่งตัวเปิดแอป (Customize launcher)\" ว่าติ๊กเปิด J5PlayM3U ไว้ และตั้งค่าแบตเตอรี่ของแอปเป็น \"ไม่จำกัด (Unrestricted)\"\n" +
-                        "4. หมายเหตุ Android 14 / 15 / 16: หากติดตั้ง APK โดยตรงแล้วไม่เห็นไอคอนบนจอรถจริง ให้ติดตั้งผ่าน Google Play Internal Testing / Internal App Sharing (ใช้ไฟล์ .aab จาก GitHub Actions) หรือทดสอบผ่าน Desktop Head Unit (DHU) บนคอมพิวเตอร์\n" +
-                        "5. การสัมผัสหน้าจอรถ: แตะปุ่มลูกศรเลื่อน (Pan) บนจอรถเพื่อเลื่อนหน้าเว็บหรือแตะเลือกวิดีโอบน YouTube",
+                        "3. เข้าเมนู \"ปรับแต่งตัวเปิดแอป (Customize launcher)\" -> ติ๊กเปิด J5PlayM3U แล้วตั้งแบตเตอรี่แอปเป็น \"ไม่จำกัด (Unrestricted)\"\n" +
+                        "4. โหมดเสียง M3U (ฟรี ใช้งานบนรถจริงได้เลย): เพิ่มเพลย์ลิสต์ .m3u ในแท็บช่อง M3U แล้วเปิดไอคอน J5PlayM3U บนจอรถเพื่อเลือกช่องและกดเปลี่ยนช่องจากพวงมาลัย\n" +
+                        "5. โหมดจอภาพ Video/Web: รองรับเต็มรูปแบบบนมือถือ/แท็บเล็ต, กล่อง Android AI Box, DHU บนคอมฯ หรือเมื่อติดตั้งผ่าน Play Internal Testing",
                     style = MaterialTheme.typography.bodySmall,
                     color = EvTextSecondary
                 )

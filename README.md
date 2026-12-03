@@ -14,11 +14,14 @@
    - **แท็บรีโมทจอรถ**: ปุ่มควบคุมระยะไกลจากมือถือ (สลับโหมด Web/M3U, เล่น/หยุด, เปลี่ยนช่อง, ขยายเต็มจอวิดีโอ, Back/Forward/Reload/Home, ซูม +/-, สัดส่วนภาพ Fit/Zoom/Fill)
    - **แท็บตั้งค่า & คู่มือ**: อัปเดตแอปจาก Cloud (GitHub Releases), การ์ดตรวจสอบความพร้อม Android Auto อัตโนมัติ, ตั้งค่าหน้าแรก/ซูม/AdBlock/เต็มจออัตโนมัติ/บล็อกป๊อปอัป และคู่มือการเชื่อมต่อ
 
-2. **ฝั่งหน้าจอรถยนต์ (Android Auto — `androidx.car.app`)**
-   - `J5CarAppService` + `J5CarSession` + `CarPlayerScreen` ใช้ `NavigationTemplate` ร่วมกับ `SurfaceCallback`
-   - สร้าง `VirtualDisplay` + `CarPresentation` ผูกกับ `Surface` ของ Android Auto โดยตรง (**ไม่ต้องขอสิทธิ์ `MediaProjection` หรือ `SYSTEM_ALERT_WINDOW`**)
-   - เรนเดอร์ `WebView` (รองรับ HTML5 Fullscreen, โหมดเต็มจออัตโนมัติพร้อมรีเซ็ตเมื่อกด Back บน YouTube SPA, และ AdBlock) และ **Media3 ExoPlayer** (ใช้ `TextureView` + `WAKE_MODE_NETWORK` ป้องกันจอดำและอาการค้างเมื่อจอมือถือดับ)
-   - รองรับการสัมผัสหน้าจอรถ (`onClick`, `onScroll`, `onFling`, `onScale` ผ่าน `Action.PAN`) และมีหน้า `ChannelListScreen`, `BookmarkListScreen`, `HistoryListScreen`, `CarControlsScreen` ที่แบ่งหน้าภายในหน้าเดิม (`invalidate()`) ไม่ชนลิมิต 5 ขั้นของ Android Auto
+2. **ฝั่งหน้าจอรถยนต์ — โหมดเสียง M3U / วิทยุ / ทีวีสด (Android Auto Media3 `MediaLibraryService` — ใช้ฟรีบนรถจริงได้เลย!)**
+   - ลงทะเบียน `J5MediaLibraryService` (`MediaBrowserService` + `<uses name="media" />`) ซึ่งรองรับ **Unknown sources** บน Android Auto แม้บน Android 14 / 15 / 16 โดยไม่ต้องใช้บัญชี Google Play Console
+   - เลือกดู **ช่องทั้งหมด / หมวดหมู่ / เพลย์ลิสต์**, ค้นหาช่อง, จำช่องล่าสุดอัตโนมัติ, ปิดการถอดรหัสวิดีโอเพื่อประหยัดเน็ต/แบต และรองรับปุ่ม **ถัดไป/ก่อนหน้าบนพวงมาลัย** เพื่อเปลี่ยนช่อง M3U ทันที
+
+3. **ฝั่งหน้าจอรถยนต์ — โหมดจอภาพ Video/Web (`androidx.car.app` `CarAppService`)**
+   - `J5CarAppService` + `J5CarSession` + `CarPlayerScreen` ใช้ `NavigationTemplate` ร่วมกับ `SurfaceCallback` + `VirtualDisplay` + `CarPresentation`
+   - เรนเดอร์ `WebView` (รองรับ HTML5 Fullscreen, โหมดเต็มจออัตโนมัติพร้อมรีเซ็ตเมื่อกด Back บน YouTube SPA, และ AdBlock) และ **Media3 ExoPlayer** (ใช้ `TextureView` + `WAKE_MODE_NETWORK`)
+   - รองรับการทดสอบบน **DHU** บนคอมฯ, กล่อง **Android AI Box**, หรือผ่าน Google Play Internal Testing (`.aab`)
 
 ---
 

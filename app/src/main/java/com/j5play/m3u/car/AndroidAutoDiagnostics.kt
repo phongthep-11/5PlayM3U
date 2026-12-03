@@ -10,6 +10,7 @@ data class AndroidAutoDiagnosticReport(
     val isAndroid14OrHigher: Boolean,
     val androidAutoInstalled: Boolean,
     val androidAutoVersion: String?,
+    val mediaServiceRegistered: Boolean,
     val carServiceRegistered: Boolean,
     val installerPackage: String?,
     val initiatingPackage: String?,
@@ -21,11 +22,12 @@ data class AndroidAutoDiagnosticReport(
             appendLine("=== J5PlayM3U Android Auto Diagnostic ===")
             appendLine("Android: $androidVersionLabel (API $sdkInt)")
             appendLine("Android Auto: ${if (androidAutoInstalled) "Installed (${androidAutoVersion ?: "unknown"})" else "Not found"}")
-            appendLine("CarAppService registered: $carServiceRegistered")
+            appendLine("MediaBrowserService (Audio/M3U) registered: $mediaServiceRegistered")
+            appendLine("CarAppService (Video/Web) registered: $carServiceRegistered")
             appendLine("Installer: ${installerPackage ?: "direct/unknown"} | Initiating: ${initiatingPackage ?: "unknown"}")
             appendLine("Play Store trusted install: $isInstalledFromPlayStore")
-            appendLine("Android 14+ sideload hide risk: $likelyHiddenBySideloadPolicy")
-            appendLine("Car connected: $isCarConnected ($surfaceInfo)")
+            appendLine("Video CarAppService sideload restricted on Android 14+: $likelyHiddenBySideloadPolicy")
+            appendLine("Car video surface connected: $isCarConnected ($surfaceInfo)")
             if (!errorMessage.isNullOrBlank()) {
                 appendLine("Last error: $errorMessage")
             }
@@ -49,6 +51,13 @@ object AndroidAutoDiagnostics {
             null
         }
         val aaInstalled = aaVersion != null
+
+        val mediaServiceRegistered = try {
+            val intent = Intent("android.media.browse.MediaBrowserService").setPackage(context.packageName)
+            pm.queryIntentServices(intent, 0).isNotEmpty()
+        } catch (_: Exception) {
+            false
+        }
 
         val carServiceRegistered = try {
             val intent = Intent("androidx.car.app.CarAppService").setPackage(context.packageName)
@@ -82,6 +91,7 @@ object AndroidAutoDiagnostics {
             isAndroid14OrHigher = isAndroid14OrHigher,
             androidAutoInstalled = aaInstalled,
             androidAutoVersion = aaVersion,
+            mediaServiceRegistered = mediaServiceRegistered,
             carServiceRegistered = carServiceRegistered,
             installerPackage = installerPkg,
             initiatingPackage = initiatingPkg,
