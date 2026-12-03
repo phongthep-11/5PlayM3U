@@ -1,0 +1,93 @@
+package com.j5play.m3u.car
+
+import androidx.car.app.CarContext
+import androidx.car.app.Screen
+import androidx.car.app.constraints.ConstraintManager
+import androidx.car.app.model.Action
+import androidx.car.app.model.CarIcon
+import androidx.car.app.model.ItemList
+import androidx.car.app.model.ListTemplate
+import androidx.car.app.model.Row
+import androidx.car.app.model.Template
+import androidx.core.graphics.drawable.IconCompat
+import com.j5play.m3u.J5Application
+import com.j5play.m3u.R
+
+/**
+ * Car-friendly Web & YouTube bookmark selector with safe list pagination.
+ */
+class BookmarkListScreen(
+    carContext: CarContext,
+    private val pageIndex: Int = 0
+) : Screen(carContext) {
+
+    private val app = J5Application.from(carContext)
+    private val repository = app.repository
+    private val carBridge = app.carBridge
+
+    override fun onGetTemplate(): Template {
+        val bookmarks = repository.bookmarks.value
+        val maxItems = resolveMaxListItems()
+        val listBuilder = ItemList.Builder()
+
+        if (bookmarks.isEmpty()) {
+            listBuilder.setNoItemsMessage("ยังไม่มี Bookmark กรุณาเพิ่มลิงก์เว็บในแอปบนมือถือ")
+        } else {
+            val pageSize = (maxItems - 1).coerceAtLeast(1)
+            val start = (pageIndex * pageSize).coerceAtMost(bookmarks.size)
+            val end = (start + pageSize).coerceAtMost(bookmarks.size)
+
+            for (i in start until end) {
+                val bm = bookmarks[i]
+                val modeTag = if (bm.desktopMode) "Desktop" else "Mobile"
+                listBuilder.addItem(
+                    Row.Builder()
+                        .setTitle(bm.title)
+                        .addText("${bm.category} • $modeTag • ${bm.url.removePrefix("https://").removePrefix("http://")}")
+                        .setImage(carIcon(R.drawable.ic_car_web))
+                        .setOnClickListener {
+                            carBridge.openUrl(bm.url, bm.desktopMode)
+                            screenManager.popToRoot()
+                        }
+                        .build()
+                )
+            }
+
+            if (end < bookmarks.size) {
+                listBuilder.addItem(
+                    Row.Builder()
+                        .setTitle("ดูเว็บเพิ่มเติม (${bookmarks.size - end})...")
+                        .setBrowsable(true)
+                        .setOnClickListener {
+                            screenManager.push(BookmarkListScreen(carContext, pageIndex = pageIndex + 1))
+                        }
+                        .build()
+                )
+            }
+        }
+
+        return ListTemplate.Builder()
+            .setTitle("เว็บ / YouTube Bookmarks")
+            .setHeaderAction(Action.BACK)
+            .setSingleList(listBuilder.build())
+            .build()
+    }
+
+    private fun resolveMaxListItems(): Int {
+        return if (carContext.carAppApiLevel >= 2) {
+            try {
+                carContext.getCarService(ConstraintManager::class.java)
+                    .getContentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST)
+                    .coerceAtLeast(6)
+            } catch (_: Exception) {
+                6
+            }
+        } else {
+            6
+        }
+    }
+
+    private fun carIcon(resId: Int): CarIcon {
+        return CarIcon.Builder(IconCompat.createWithResource(carContext, resId)).build()
+    }
+}

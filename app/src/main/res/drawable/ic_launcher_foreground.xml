@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer neon EV ring -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,24 A30,30 0 1,1 53.99,24 Z"
+        android:strokeWidth="4.5"
+        android:strokeColor="#22D3EE" />
+    <!-- Play triangle -->
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M46,38 L72,54 L46,70 Z" />
+    <!-- Accent highlight bar -->
+    <path
+        android:fillColor="#A5F3FC"
+        android:pathData="M42,38 L46,38 L46,70 L42,70 Z" />
+</vector>

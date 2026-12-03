@@ -1,0 +1,158 @@
+package com.j5play.m3u.player
+
+import com.j5play.m3u.data.AppRepository
+import com.j5play.m3u.data.CarDisplayMode
+import com.j5play.m3u.data.CarRuntimeState
+import com.j5play.m3u.data.M3uChannel
+import com.j5play.m3u.data.M3uNetworkFetcher
+import com.j5play.m3u.data.VideoAspectMode
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+
+sealed interface CarCommand {
+    data class OpenUrl(val url: String, val desktopMode: Boolean = false) : CarCommand
+    data class PlayChannel(val channel: M3uChannel) : CarCommand
+    data object TogglePlayPause : CarCommand
+    data object WebBack : CarCommand
+    data object WebForward : CarCommand
+    data object WebReload : CarCommand
+    data object WebHome : CarCommand
+    data class SetZoom(val zoomPercent: Int) : CarCommand
+    data class SetAspectMode(val aspectMode: VideoAspectMode) : CarCommand
+    data object SwitchToWeb : CarCommand
+    data object SwitchToM3u : CarCommand
+}
+
+/**
+ * In-process command & telemetry bridge between the Phone companion UI
+ * and the Android Auto CarAppService surface renderer.
+ */
+class CarPlaybackBridge(private val repository: AppRepository) {
+
+    private val initialSettings = repository.settings.value
+
+    private val _state = MutableStateFlow(
+        CarRuntimeState(
+            mode = initialSettings.lastMode,
+            currentUrl = initialSettings.lastUrl,
+            desktopMode = initialSettings.defaultDesktopMode,
+            currentChannel = repository.getChannelById(initialSettings.lastChannelId),
+            aspectMode = initialSettings.aspectMode,
+            webZoomPercent = initialSettings.webZoomPercent
+        )
+    )
+    val state: StateFlow<CarRuntimeState> = _state.asStateFlow()
+
+    private val _commands = MutableSharedFlow<CarCommand>(
+        replay = 0,
+        extraBufferCapacity = 32,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST
+    )
+    val commands: SharedFlow<CarCommand> = _commands.asSharedFlow()
+
+    fun openUrl(url: String, desktopMode: Boolean = _state.value.desktopMode) {
+        val cleanUrl = M3uNetworkFetcher.normalizeUrl(url)
+        repository.updateSettings {
+            it.copy(
+                lastMode = CarDisplayMode.WEB,
+                lastUrl = cleanUrl
+            )
+        }
+        _state.update {
+            it.copy(
+                mode = CarDisplayMode.WEB,
+                currentUrl = cleanUrl,
+                desktopMode = desktopMode,
+                errorMessage = null
+            )
+        }
+        _commands.tryEmit(CarCommand.OpenUrl(cleanUrl, desktopMode))
+    }
+
+    fun playChannel(channel: M3uChannel) {
+        repository.updateSettings {
+            it.copy(
+                lastMode = CarDisplayMode.M3U_PLAYER,
+                lastChannelId = channel.id
+            )
+        }
+        _state.update {
+            it.copy(
+                mode = CarDisplayMode.M3U_PLAYER,
+                currentChannel = channel,
+                currentTitle = channel.name,
+                errorMessage = null
+            )
+        }
+        _commands.tryEmit(CarCommand.PlayChannel(channel))
+    }
+
+    fun playNextChannel() {
+        val next = repository.getNextChannel(_state.value.currentChannel?.id) ?: return
+        playChannel(next)
+    }
+
+    fun playPreviousChannel() {
+        val prev = repository.getPreviousChannel(_state.value.currentChannel?.id) ?: return
+        playChannel(prev)
+    }
+
+    fun togglePlayPause() {
+        _commands.tryEmit(CarCommand.TogglePlayPause)
+    }
+
+    fun webBack() {
+        _commands.tryEmit(CarCommand.WebBack)
+    }
+
+    fun webForward() {
+        _commands.tryEmit(CarCommand.WebForward)
+    }
+
+    fun webReload() {
+        _commands.tryEmit(CarCommand.WebReload)
+    }
+
+    fun webHome() {
+        val home = repository.settings.value.homeUrl
+        openUrl(home, repository.settings.value.defaultDesktopMode)
+    }
+
+    fun adjustZoom(delta: Int) {
+        val nextZoom = (_state.value.webZoomPercent + delta).coerceIn(75, 200)
+        repository.updateSettings { it.copy(webZoomPercent = nextZoom) }
+        _state.update { it.copy(webZoomPercent = nextZoom) }
+        _commands.tryEmit(CarCommand.SetZoom(nextZoom))
+    }
+
+    fun cycleAspectMode() {
+        val nextAspect = _state.value.aspectMode.next()
+        repository.updateSettings { it.copy(aspectMode = nextAspect) }
+        _state.update { it.copy(aspectMode = nextAspect) }
+        _commands.tryEmit(CarCommand.SetAspectMode(nextAspect))
+    }
+
+    fun switchToWeb() {
+        val url = _state.value.currentUrl.ifBlank { repository.settings.value.homeUrl }
+        openUrl(url, _state.value.desktopMode)
+    }
+
+    fun switchToM3uOrFirst() {
+        val channel = _state.value.currentChannel
+            ?: repository.getChannelById(repository.settings.value.lastChannelId)
+            ?: repository.channels.value.firstOrNull()
+        if (channel != null) {
+            playChannel(channel)
+        }
+    }
+
+    fun updateRuntimeState(transform: (CarRuntimeState) -> CarRuntimeState) {
+        _state.update(transform)
+    }
+}

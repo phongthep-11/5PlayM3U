@@ -1,0 +1,233 @@
+package com.j5play.m3u.ui
+
+import android.annotation.SuppressLint
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.annotation.OptIn
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Cast
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.PlayerView
+import com.j5play.m3u.ui.theme.EvBgDeep
+import com.j5play.m3u.ui.theme.EvSurface
+
+/**
+ * In-phone full-screen preview modal so the user can test M3U streams or Web/YouTube URLs
+ * right on their phone before heading to the car.
+ */
+@Composable
+fun PhonePreviewDialog(
+    target: PreviewTarget,
+    onSendToCar: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = EvBgDeep
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(EvSurface)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Rounded.Close, contentDescription = "ปิด")
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = when (target) {
+                                is PreviewTarget.Web -> target.title
+                                is PreviewTarget.Channel -> target.channel.name
+                            },
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "พรีวิวบนมือถือ",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Button(onClick = {
+                        onSendToCar()
+                        onDismiss()
+                    }) {
+                        Icon(Icons.Rounded.Cast, contentDescription = null)
+                        Text("  ส่งขึ้นจอรถ")
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .background(Color.Black)
+                ) {
+                    when (target) {
+                        is PreviewTarget.Web -> WebPreviewPlayer(target)
+                        is PreviewTarget.Channel -> M3uPreviewPlayer(target)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun WebPreviewPlayer(target: PreviewTarget.Web) {
+    AndroidView(
+        modifier = Modifier.fillMaxSize(),
+        factory = { ctx ->
+            WebView(ctx).apply {
+                setBackgroundColor(android.graphics.Color.BLACK)
+                settings.apply {
+                    javaScriptEnabled = true
+                    domStorageEnabled = true
+                    mediaPlaybackRequiresUserGesture = false
+                    mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                    useWideViewPort = true
+                    loadWithOverviewMode = true
+                    if (target.desktopMode) {
+                        userAgentString =
+                            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+                    }
+                }
+                webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(
+                        view: WebView?,
+                        request: WebResourceRequest?
+                    ): Boolean {
+                        val scheme = request?.url?.scheme?.lowercase() ?: return false
+                        return scheme != "http" && scheme != "https"
+                    }
+                }
+                loadUrl(target.url)
+            }
+        },
+        onRelease = { wv ->
+            wv.stopLoading()
+            wv.destroy()
+        }
+    )
+}
+
+@OptIn(UnstableApi::class)
+@Composable
+private fun M3uPreviewPlayer(target: PreviewTarget.Channel) {
+    val context = LocalContext.current
+    var errorMsg by remember(target.channel.id) { mutableStateOf<String?>(null) }
+
+    val exoPlayer = remember(target.channel.id) {
+        val headers = mutableMapOf<String, String>()
+        target.channel.referrer?.let { headers["Referer"] = it }
+
+        val httpFactory = DefaultHttpDataSource.Factory()
+            .setUserAgent(target.channel.userAgent ?: "Mozilla/5.0 (Linux; Android 14) J5PlayM3U/1.0")
+            .setAllowCrossProtocolRedirects(true)
+            .apply {
+                if (headers.isNotEmpty()) setDefaultRequestProperties(headers)
+            }
+
+        val audioAttrs = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+            .build()
+
+        ExoPlayer.Builder(context)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
+            .build()
+            .apply {
+                setAudioAttributes(audioAttrs, true)
+                addListener(object : Player.Listener {
+                    override fun onPlayerError(error: PlaybackException) {
+                        errorMsg = "เล่นสตรีมไม่ได้ (${error.errorCodeName}): ${error.localizedMessage ?: ""}"
+                    }
+                })
+                setMediaItem(MediaItem.fromUri(target.channel.url))
+                prepare()
+                playWhenReady = true
+            }
+    }
+
+    DisposableEffect(exoPlayer) {
+        onDispose { exoPlayer.release() }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                PlayerView(ctx).apply {
+                    player = exoPlayer
+                    useController = true
+                }
+            }
+        )
+        errorMsg?.let { msg ->
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(16.dp),
+                color = MaterialTheme.colorScheme.error.copy(alpha = 0.9f),
+                shape = MaterialTheme.shapes.medium
+            ) {
+                Text(
+                    text = msg,
+                    modifier = Modifier.padding(12.dp),
+                    color = Color.White,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
+    }
+}

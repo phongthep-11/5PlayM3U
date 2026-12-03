@@ -1,0 +1,301 @@
+package com.j5play.m3u.ui
+
+import android.app.Application
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.j5play.m3u.BuildConfig
+import com.j5play.m3u.J5Application
+import com.j5play.m3u.data.AppSettings
+import com.j5play.m3u.data.BookmarkItem
+import com.j5play.m3u.data.CarRuntimeState
+import com.j5play.m3u.data.M3uChannel
+import com.j5play.m3u.data.M3uPlaylistSource
+import com.j5play.m3u.updater.AppUpdateManager
+import com.j5play.m3u.updater.ReleaseUpdateInfo
+import com.j5play.m3u.updater.UpdateUiState
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+sealed interface PreviewTarget {
+    data class Web(val url: String, val title: String, val desktopMode: Boolean) : PreviewTarget
+    data class Channel(val channel: M3uChannel) : PreviewTarget
+}
+
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val app = application as J5Application
+    private val repository = app.repository
+    val carBridge = app.carBridge
+
+    val bookmarks: StateFlow<List<BookmarkItem>> = repository.bookmarks
+    val playlists: StateFlow<List<M3uPlaylistSource>> = repository.playlists
+    val channels: StateFlow<List<M3uChannel>> = repository.channels
+    val settings: StateFlow<AppSettings> = repository.settings
+    val carState: StateFlow<CarRuntimeState> = carBridge.state
+
+    private val _isBusy = MutableStateFlow(false)
+    val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
+
+    private val _previewTarget = MutableStateFlow<PreviewTarget?>(null)
+    val previewTarget: StateFlow<PreviewTarget?> = _previewTarget.asStateFlow()
+
+    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val messages: SharedFlow<String> = _messages.asSharedFlow()
+
+    private val _updateState = MutableStateFlow<UpdateUiState>(UpdateUiState.Idle)
+    val updateState: StateFlow<UpdateUiState> = _updateState.asStateFlow()
+
+    init {
+        checkForCloudUpdate(silent = true)
+    }
+
+    // ---- Cloud Auto-Updater (GitHub Releases) ----
+
+    fun checkForCloudUpdate(silent: Boolean = false) {
+        if (_updateState.value is UpdateUiState.Checking || _updateState.value is UpdateUiState.Downloading) {
+            return
+        }
+        viewModelScope.launch {
+            if (!silent) {
+                _updateState.value = UpdateUiState.Checking
+            }
+            val result = AppUpdateManager.checkForUpdate(BuildConfig.VERSION_NAME)
+            result.onSuccess { info ->
+                when {
+                    info != null && info.isNewerAvailable -> {
+                        _updateState.value = UpdateUiState.UpdateAvailable(info)
+                        if (!silent) {
+                            notify("พบเวอร์ชันใหม่ ${info.tagName} บน GitHub")
+                        }
+                    }
+
+                    !silent -> {
+                        _updateState.value = UpdateUiState.UpToDate(BuildConfig.VERSION_NAME)
+                        notify("แอปเป็นเวอร์ชันล่าสุดแล้ว (v${BuildConfig.VERSION_NAME})")
+                    }
+
+                    else -> {
+                        _updateState.value = UpdateUiState.Idle
+                    }
+                }
+            }.onFailure { err ->
+                if (!silent) {
+                    val msg = err.message ?: "ตรวจสอบอัปเดตไม่สำเร็จ"
+                    _updateState.value = UpdateUiState.Error(msg)
+                    notify(msg)
+                }
+            }
+        }
+    }
+
+    fun downloadAndInstallUpdate(info: ReleaseUpdateInfo) {
+        if (_updateState.value is UpdateUiState.Downloading) return
+        viewModelScope.launch {
+            _updateState.value = UpdateUiState.Downloading(info, 0)
+            val result = AppUpdateManager.downloadApk(app, info) { pct ->
+                _updateState.value = UpdateUiState.Downloading(info, pct)
+            }
+            result.onSuccess { apkFile ->
+                _updateState.value = UpdateUiState.ReadyToInstall(info, apkFile)
+                installUpdateFile(apkFile)
+            }.onFailure { err ->
+                val msg = err.message ?: "ดาวน์โหลดไฟล์อัปเดตไม่สำเร็จ"
+                _updateState.value = UpdateUiState.Error(msg)
+                notify(msg)
+            }
+        }
+    }
+
+    fun installUpdateFile(apkFile: File) {
+        try {
+            val launched = AppUpdateManager.installDownloadedApk(app, apkFile)
+            if (!launched) {
+                notify("กรุณาเปิดสิทธิ์ \"อนุญาตจากแหล่งนี้\" แล้วกลับมากดติดตั้งอีกครั้ง")
+            }
+        } catch (e: Exception) {
+            notify("เปิดหน้าติดตั้งไม่สำเร็จ: ${e.localizedMessage ?: e.javaClass.simpleName}")
+        }
+    }
+
+    // ---- Web & Bookmarks ----
+
+    fun sendUrlToCar(url: String, desktopMode: Boolean) {
+        if (url.isBlank()) {
+            notify("กรุณาใส่ลิงก์ URL")
+            return
+        }
+        carBridge.openUrl(url, desktopMode)
+        val status = if (carState.value.isCarConnected) {
+            "ส่งลิงก์ขึ้นจอรถแล้ว"
+        } else {
+            "ตั้งลิงก์พร้อมเปิดเมื่อเชื่อมต่อจอรถแล้ว"
+        }
+        notify(status)
+    }
+
+    fun addBookmark(title: String, url: String, category: String, desktopMode: Boolean) {
+        if (url.isBlank()) {
+            notify("กรุณาใส่ลิงก์ URL")
+            return
+        }
+        repository.addBookmark(title, url, category, desktopMode)
+        notify("บันทึก Bookmark แล้ว")
+    }
+
+    fun deleteBookmark(id: String) {
+        repository.deleteBookmark(id)
+        notify("ลบ Bookmark แล้ว")
+    }
+
+    // ---- M3U Playlists & Channels ----
+
+    fun importM3uFromUrl(name: String, url: String) {
+        if (url.isBlank()) {
+            notify("กรุณาใส่ลิงก์ไฟล์ .m3u หรือ .m3u8")
+            return
+        }
+        viewModelScope.launch {
+            _isBusy.value = true
+            val result = repository.importPlaylistFromUrl(name, url)
+            _isBusy.value = false
+            result.onSuccess { pl ->
+                notify("นำเข้า \"${pl.name}\" สำเร็จ (${pl.channelCount} ช่อง)")
+            }.onFailure { err ->
+                notify(err.message ?: "นำเข้า M3U ไม่สำเร็จ")
+            }
+        }
+    }
+
+    fun importM3uFromUri(uri: Uri) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val result = withContext(Dispatchers.IO) {
+                try {
+                    val resolver = app.contentResolver
+                    val displayName = resolveDisplayName(uri)
+                    val content = resolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
+                        it.readText()
+                    } ?: return@withContext Result.failure<M3uPlaylistSource>(
+                        IllegalStateException("อ่านไฟล์ไม่ได้")
+                    )
+                    repository.importPlaylistFromText(
+                        name = displayName?.substringBeforeLast('.') ?: "ไฟล์ M3U",
+                        content = content,
+                        localFileName = displayName
+                    )
+                } catch (e: Exception) {
+                    Result.failure(e)
+                }
+            }
+            _isBusy.value = false
+            result.onSuccess { pl ->
+                notify("นำเข้าไฟล์ \"${pl.name}\" สำเร็จ (${pl.channelCount} ช่อง)")
+            }.onFailure { err ->
+                notify(err.message ?: "ไม่สามารถอ่านไฟล์ M3U ได้")
+            }
+        }
+    }
+
+    fun addSingleChannel(name: String, url: String, group: String) {
+        if (url.isBlank()) {
+            notify("กรุณาใส่ลิงก์สตรีม")
+            return
+        }
+        val ch = repository.addSingleStreamChannel(name, url, group)
+        notify("เพิ่มช่อง \"${ch.name}\" แล้ว")
+    }
+
+    fun refreshPlaylist(playlistId: String) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val result = repository.refreshPlaylist(playlistId)
+            _isBusy.value = false
+            result.onSuccess { pl ->
+                notify("อัปเดต \"${pl.name}\" แล้ว (${pl.channelCount} ช่อง)")
+            }.onFailure { err ->
+                notify(err.message ?: "รีเฟรชไม่สำเร็จ")
+            }
+        }
+    }
+
+    fun deletePlaylist(playlistId: String) {
+        repository.deletePlaylist(playlistId)
+        notify("ลบเพลย์ลิสต์แล้ว")
+    }
+
+    fun playChannelOnCar(channel: M3uChannel) {
+        carBridge.playChannel(channel)
+        val status = if (carState.value.isCarConnected) {
+            "กำลังส่งช่อง \"${channel.name}\" ขึ้นจอรถ"
+        } else {
+            "เลือกช่อง \"${channel.name}\" ไว้พร้อมเล่นบนจอรถแล้ว"
+        }
+        notify(status)
+    }
+
+    // ---- Settings ----
+
+    fun updateHomeUrl(url: String) {
+        if (url.isBlank()) return
+        repository.updateSettings { it.copy(homeUrl = url.trim()) }
+        notify("บันทึกหน้าแรกเว็บแล้ว")
+    }
+
+    fun updateDefaultZoom(zoom: Int) {
+        val clamped = zoom.coerceIn(75, 200)
+        repository.updateSettings { it.copy(webZoomPercent = clamped) }
+        carBridge.adjustZoom(clamped - carState.value.webZoomPercent)
+    }
+
+    fun updateDefaultDesktopMode(enabled: Boolean) {
+        repository.updateSettings { it.copy(defaultDesktopMode = enabled) }
+    }
+
+    fun updateBlockPopups(enabled: Boolean) {
+        repository.updateSettings { it.copy(blockPopups = enabled) }
+    }
+
+    // ---- Phone Preview ----
+
+    fun openWebPreview(url: String, title: String, desktopMode: Boolean) {
+        if (url.isBlank()) return
+        val normalized = if (url.startsWith("http://", true) || url.startsWith("https://", true)) {
+            url.trim()
+        } else {
+            "https://${url.trim()}"
+        }
+        _previewTarget.value = PreviewTarget.Web(normalized, title.ifBlank { normalized }, desktopMode)
+    }
+
+    fun openChannelPreview(channel: M3uChannel) {
+        _previewTarget.value = PreviewTarget.Channel(channel)
+    }
+
+    fun closePreview() {
+        _previewTarget.value = null
+    }
+
+    private fun resolveDisplayName(uri: Uri): String? {
+        return try {
+            app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun notify(msg: String) {
+        _messages.tryEmit(msg)
+    }
+}
