@@ -20,6 +20,7 @@ import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,9 +49,11 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DesktopWindows
+import androidx.compose.material.icons.rounded.EvStation
 import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Fullscreen
@@ -61,7 +64,6 @@ import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -96,6 +98,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -109,6 +112,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -138,7 +142,7 @@ import com.j5play.m3u.data.CarRuntimeState
 import com.j5play.m3u.data.LocalVideoItem
 import com.j5play.m3u.data.M3uChannel
 import com.j5play.m3u.data.SecondaryPaneMode
-import com.j5play.m3u.data.SplitPaneRatio
+import com.j5play.m3u.data.SplitLayoutMath
 import com.j5play.m3u.data.VideoAspectMode
 import com.j5play.m3u.data.WebHistoryItem
 import com.j5play.m3u.player.CarCommand
@@ -147,6 +151,7 @@ import com.j5play.m3u.ui.components.ChannelLogoAvatar
 import com.j5play.m3u.ui.theme.EvAmber
 import com.j5play.m3u.ui.theme.EvBgDeep
 import com.j5play.m3u.ui.theme.EvCyan
+import com.j5play.m3u.ui.theme.EvEmerald
 import com.j5play.m3u.ui.theme.EvSurface
 import com.j5play.m3u.ui.theme.EvSurfaceHigh
 import com.j5play.m3u.ui.theme.EvTextSecondary
@@ -265,7 +270,7 @@ private data class PrimaryPaneProps(
     val onWebViewReady: (WebView) -> Unit,
     val onFullscreenExitHookChanged: ((() -> Unit)?) -> Unit,
     val onEnterFullscreen: () -> Unit,
-    val onLaunchNativeMaps: () -> Unit,
+    val onOpenEvChargers: () -> Unit,
     val onOpenAddBookmark: () -> Unit,
     val onRequestLocationPermission: ((Boolean) -> Unit) -> Unit
 )
@@ -274,7 +279,7 @@ private data class SecondaryPaneProps(
     val modifier: Modifier,
     val isLandscapeSplit: Boolean,
     val secondaryMode: SecondaryPaneMode,
-    val splitRatio: SplitPaneRatio,
+    val ratioLabel: String,
     val secondaryUrl: String,
     val secondaryTitle: String,
     val secondaryDesktopMode: Boolean,
@@ -301,7 +306,7 @@ private data class SecondaryPaneProps(
     val onWebReload: () -> Unit,
     val onToggleDesktop: () -> Unit,
     val onTapAddressBar: () -> Unit,
-    val onLaunchNativeMaps: () -> Unit,
+    val onSendCurrentToPrimary: () -> Unit,
     val onRequestLocationPermission: ((Boolean) -> Unit) -> Unit,
     val onPlayChannelInSecondary: (M3uChannel) -> Unit,
     val onEnterFullscreen: () -> Unit
@@ -323,7 +328,6 @@ fun CarTheaterScreen(
     onRequestLocationPermission: ((Boolean) -> Unit) -> Unit = { it(false) },
     onOpenSettingsUi: () -> Unit
 ) {
-    val context = LocalContext.current
     val carState by viewModel.carState.collectAsState()
     val settings by viewModel.settings.collectAsState()
     val bookmarks by viewModel.bookmarks.collectAsState()
@@ -341,9 +345,11 @@ fun CarTheaterScreen(
     var showSafetyBanner by remember { mutableStateOf(true) }
 
     val splitEnabled = settings.splitScreenEnabled
-    val splitRatio = settings.splitPaneRatio
     val secondaryMode = settings.secondaryPaneMode
     var splitSwapped by remember { mutableStateOf(false) }
+    var liveTopFraction by remember(settings.splitTopFraction) {
+        mutableFloatStateOf(SplitLayoutMath.clampFraction(settings.splitTopFraction))
+    }
 
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var exitHtml5FullscreenCallback by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -384,10 +390,10 @@ fun CarTheaterScreen(
         }
     }
 
-    val launchNativeMapsAction: () -> Unit = {
-        val launched = launchNativeGoogleMaps(context)
-        if (!launched) {
-            viewModel.showToastMessage("ไม่พบแอป Google Maps ในเครื่อง")
+    val openEvChargersInSplitAction: () -> Unit = {
+        openUrlInSecondary(EV_CHARGER_MAPS_URL, false, "สถานีชาร์จ EV ใกล้ฉัน")
+        if (!splitEnabled) {
+            viewModel.updateSplitScreenEnabled(true)
         }
     }
 
@@ -561,7 +567,7 @@ fun CarTheaterScreen(
                         onOpenVideoLibrary = {
                             p.onSelectTab(CarHubTab.VIDEO_LIBRARY)
                         },
-                        onLaunchNativeMaps = p.onLaunchNativeMaps,
+                        onOpenEvChargers = p.onOpenEvChargers,
                         onAddCustomWebsite = p.onOpenAddBookmark,
                         onPlayQuickChannel = { ch ->
                             viewModel.playChannelOnCar(ch)
@@ -628,7 +634,7 @@ fun CarTheaterScreen(
                 modifier = p.modifier,
                 isLandscapeSplit = p.isLandscapeSplit,
                 secondaryMode = p.secondaryMode,
-                splitRatio = p.splitRatio,
+                ratioLabel = p.ratioLabel,
                 secondaryUrl = p.secondaryUrl,
                 secondaryTitle = p.secondaryTitle,
                 secondaryDesktopMode = p.secondaryDesktopMode,
@@ -657,7 +663,7 @@ fun CarTheaterScreen(
                 onWebReload = p.onWebReload,
                 onToggleDesktop = p.onToggleDesktop,
                 onTapAddressBar = p.onTapAddressBar,
-                onLaunchNativeMaps = p.onLaunchNativeMaps,
+                onSendCurrentToPrimary = p.onSendCurrentToPrimary,
                 onRequestLocationPermission = p.onRequestLocationPermission,
                 onPlayChannelInSecondary = p.onPlayChannelInSecondary,
                 onToggleFavoriteChannel = { viewModel.toggleFavoriteChannel(it) },
@@ -703,7 +709,7 @@ fun CarTheaterScreen(
         onWebViewReady = { webViewRef = it },
         onFullscreenExitHookChanged = { exitHtml5FullscreenCallback = it },
         onEnterFullscreen = { immersiveFullscreen = true },
-        onLaunchNativeMaps = launchNativeMapsAction,
+        onOpenEvChargers = openEvChargersInSplitAction,
         onOpenAddBookmark = { showAddBookmarkDialog = true },
         onRequestLocationPermission = onRequestLocationPermission
     )
@@ -712,7 +718,7 @@ fun CarTheaterScreen(
         modifier = Modifier.fillMaxSize(),
         isLandscapeSplit = false,
         secondaryMode = secondaryMode,
-        splitRatio = splitRatio,
+        ratioLabel = SplitLayoutMath.formatRatioLabel(liveTopFraction),
         secondaryUrl = secondaryUrl,
         secondaryTitle = secondaryTitle,
         secondaryDesktopMode = secondaryDesktopMode,
@@ -759,7 +765,12 @@ fun CarTheaterScreen(
             openUrlInSecondary(secondaryUrl, nextDesktop, secondaryTitle)
         },
         onTapAddressBar = { showSecondarySearchDialog = true },
-        onLaunchNativeMaps = launchNativeMapsAction,
+        onSendCurrentToPrimary = {
+            if (secondaryUrl.isNotBlank()) {
+                viewModel.sendUrlToCar(secondaryUrl, secondaryDesktopMode, secondaryTitle)
+                activeTab = CarHubTab.BROWSER
+            }
+        },
         onRequestLocationPermission = onRequestLocationPermission,
         onPlayChannelInSecondary = { ch ->
             if (activeTab != CarHubTab.VIDEO_LIBRARY) {
@@ -806,6 +817,7 @@ fun CarTheaterScreen(
                             currentUrl = carState.currentUrl,
                             desktopMode = carState.desktopMode,
                             canGoBack = carState.canGoBack,
+                            splitScreenEnabled = splitEnabled,
                             onBack = { viewModel.carBridge.webBack() },
                             onForward = { viewModel.carBridge.webForward() },
                             onReload = { viewModel.carBridge.webReload() },
@@ -813,7 +825,17 @@ fun CarTheaterScreen(
                             onToggleDesktop = {
                                 viewModel.carBridge.openUrl(carState.currentUrl, !carState.desktopMode)
                             },
-                            onLaunchNativeMaps = launchNativeMapsAction,
+                            onSendToSecondaryOrEv = {
+                                if (splitEnabled) {
+                                    openUrlInSecondary(
+                                        carState.currentUrl,
+                                        carState.desktopMode,
+                                        carState.currentTitle
+                                    )
+                                } else {
+                                    openEvChargersInSplitAction()
+                                }
+                            },
                             onTapAddressBar = { showSearchDialog = true }
                         )
                     }
@@ -828,27 +850,42 @@ fun CarTheaterScreen(
                     }
                 }
 
-                // Content Area: Single Pane or Responsive Dual Split View (Top/Bottom on Portrait EV screens, Side-by-Side on Landscape)
+                // Content Area: Single Pane or Responsive Draggable Dual Split View
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
                 ) {
                     val isLandscapeSplit = maxWidth > maxHeight * 1.15f
+                    val totalSplitPx = with(LocalDensity.current) {
+                        (if (isLandscapeSplit) maxWidth else maxHeight).toPx()
+                    }
                     if (!splitEnabled || exitHtml5FullscreenCallback != null) {
                         primaryPaneSlot(primaryProps.copy(modifier = Modifier.fillMaxSize()))
                     } else {
-                        val firstWeight = if (splitSwapped) splitRatio.bottomWeight else splitRatio.topWeight
-                        val secondWeight = if (splitSwapped) splitRatio.topWeight else splitRatio.bottomWeight
+                        val clampedTop = SplitLayoutMath.clampFraction(liveTopFraction)
+                        val firstWeight = if (splitSwapped) 1f - clampedTop else clampedTop
+                        val secondWeight = if (splitSwapped) clampedTop else 1f - clampedTop
+                        val onDragDelta: (Float) -> Unit = { deltaPx ->
+                            val signedDelta = if (splitSwapped) -deltaPx else deltaPx
+                            liveTopFraction = SplitLayoutMath.applyDragDelta(
+                                currentFraction = liveTopFraction,
+                                deltaPx = signedDelta,
+                                totalSizePx = totalSplitPx
+                            )
+                        }
+                        val onDragFinished: () -> Unit = {
+                            viewModel.updateSplitTopFraction(liveTopFraction)
+                        }
+
                         if (isLandscapeSplit) {
                             Row(modifier = Modifier.fillMaxSize()) {
                                 if (!splitSwapped) {
                                     primaryPaneSlot(primaryProps.copy(modifier = Modifier.weight(firstWeight).fillMaxSize()))
-                                    Box(
-                                        modifier = Modifier
-                                            .width(2.dp)
-                                            .fillMaxSize()
-                                            .background(EvCyan.copy(alpha = 0.55f))
+                                    SplitDragDividerHandle(
+                                        isLandscape = true,
+                                        onDragDeltaPx = onDragDelta,
+                                        onDragFinished = onDragFinished
                                     )
                                     secondaryPaneSlot(
                                         secondaryProps.copy(
@@ -863,11 +900,10 @@ fun CarTheaterScreen(
                                             isLandscapeSplit = true
                                         )
                                     )
-                                    Box(
-                                        modifier = Modifier
-                                            .width(2.dp)
-                                            .fillMaxSize()
-                                            .background(EvCyan.copy(alpha = 0.55f))
+                                    SplitDragDividerHandle(
+                                        isLandscape = true,
+                                        onDragDeltaPx = onDragDelta,
+                                        onDragFinished = onDragFinished
                                     )
                                     primaryPaneSlot(primaryProps.copy(modifier = Modifier.weight(secondWeight).fillMaxSize()))
                                 }
@@ -876,11 +912,10 @@ fun CarTheaterScreen(
                             Column(modifier = Modifier.fillMaxSize()) {
                                 if (!splitSwapped) {
                                     primaryPaneSlot(primaryProps.copy(modifier = Modifier.weight(firstWeight).fillMaxWidth()))
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(2.dp)
-                                            .background(EvCyan.copy(alpha = 0.55f))
+                                    SplitDragDividerHandle(
+                                        isLandscape = false,
+                                        onDragDeltaPx = onDragDelta,
+                                        onDragFinished = onDragFinished
                                     )
                                     secondaryPaneSlot(
                                         secondaryProps.copy(
@@ -895,11 +930,10 @@ fun CarTheaterScreen(
                                             isLandscapeSplit = false
                                         )
                                     )
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(2.dp)
-                                            .background(EvCyan.copy(alpha = 0.55f))
+                                    SplitDragDividerHandle(
+                                        isLandscape = false,
+                                        onDragDeltaPx = onDragDelta,
+                                        onDragFinished = onDragFinished
                                     )
                                     primaryPaneSlot(primaryProps.copy(modifier = Modifier.weight(secondWeight).fillMaxWidth()))
                                 }
@@ -994,6 +1028,66 @@ fun CarTheaterScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SplitDragDividerHandle(
+    isLandscape: Boolean,
+    onDragDeltaPx: (Float) -> Unit,
+    onDragFinished: () -> Unit
+) {
+    var isDragging by remember { mutableStateOf(false) }
+    val latestDelta by rememberUpdatedState(onDragDeltaPx)
+    val latestFinish by rememberUpdatedState(onDragFinished)
+
+    val containerMod = if (isLandscape) {
+        Modifier
+            .width(16.dp)
+            .fillMaxSize()
+    } else {
+        Modifier
+            .fillMaxWidth()
+            .height(16.dp)
+    }
+
+    Box(
+        modifier = containerMod
+            .background(if (isDragging) Color(0xFF13243B) else Color(0xFF0A111F))
+            .pointerInput(isLandscape) {
+                detectDragGestures(
+                    onDragStart = { isDragging = true },
+                    onDragEnd = {
+                        isDragging = false
+                        latestFinish()
+                    },
+                    onDragCancel = {
+                        isDragging = false
+                        latestFinish()
+                    },
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        latestDelta(if (isLandscape) dragAmount.x else dragAmount.y)
+                    }
+                )
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = if (isLandscape) {
+                Modifier
+                    .width(if (isDragging) 5.dp else 4.dp)
+                    .height(if (isDragging) 56.dp else 44.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(if (isDragging) EvCyan else EvCyan.copy(alpha = 0.65f))
+            } else {
+                Modifier
+                    .width(if (isDragging) 56.dp else 44.dp)
+                    .height(if (isDragging) 5.dp else 4.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(if (isDragging) EvCyan else EvCyan.copy(alpha = 0.65f))
+            }
+        )
     }
 }
 
@@ -1117,12 +1211,13 @@ private fun BrowserCompactToolbar(
     currentUrl: String,
     desktopMode: Boolean,
     canGoBack: Boolean,
+    splitScreenEnabled: Boolean,
     onBack: () -> Unit,
     onForward: () -> Unit,
     onReload: () -> Unit,
     onHome: () -> Unit,
     onToggleDesktop: () -> Unit,
-    onLaunchNativeMaps: () -> Unit,
+    onSendToSecondaryOrEv: () -> Unit,
     onTapAddressBar: () -> Unit
 ) {
     Row(
@@ -1174,11 +1269,11 @@ private fun BrowserCompactToolbar(
             }
         }
 
-        IconButton(onClick = onLaunchNativeMaps, modifier = Modifier.size(34.dp)) {
+        IconButton(onClick = onSendToSecondaryOrEv, modifier = Modifier.size(34.dp)) {
             Icon(
-                imageVector = Icons.Rounded.Navigation,
-                contentDescription = "เปิดแอป Google Maps ตัวจริง",
-                tint = Color(0xFF60A5FA),
+                imageVector = if (splitScreenEnabled) Icons.Rounded.ArrowDownward else Icons.Rounded.EvStation,
+                contentDescription = if (splitScreenEnabled) "ส่งหน้านี้ลงจอล่าง" else "หาสถานีชาร์จ EV ใกล้ฉัน",
+                tint = if (splitScreenEnabled) EvEmerald else EvAmber,
                 modifier = Modifier.size(18.dp)
             )
         }
@@ -1207,7 +1302,7 @@ private fun ServicesHubPanel(
     onOpenServiceUrl: (url: String, title: String, desktop: Boolean) -> Unit,
     onResumeBrowser: () -> Unit,
     onOpenVideoLibrary: () -> Unit,
-    onLaunchNativeMaps: () -> Unit,
+    onOpenEvChargers: () -> Unit,
     onAddCustomWebsite: () -> Unit,
     onPlayQuickChannel: (M3uChannel) -> Unit
 ) {
@@ -1376,8 +1471,8 @@ private fun ServicesHubPanel(
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onLaunchNativeMaps() },
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF132642)),
+                    .clickable { onOpenEvChargers() },
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF10281F)),
                 shape = RoundedCornerShape(16.dp)
             ) {
                 Row(
@@ -1387,21 +1482,21 @@ private fun ServicesHubPanel(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        Icons.Rounded.Navigation,
+                        Icons.Rounded.EvStation,
                         contentDescription = null,
-                        tint = Color(0xFF60A5FA),
+                        tint = EvEmerald,
                         modifier = Modifier.size(28.dp)
                     )
                     Spacer(Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "เปิดแอป Google Maps ตัวจริง (นำทาง)",
+                            text = "ค้นหาสถานีชาร์จ EV ใกล้ฉัน (Google Maps + GPS)",
                             style = MaterialTheme.typography.titleSmall,
                             color = Color.White,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "แตะเพื่อสลับไปนำทางเต็มระบบเมื่อเตรียมออกรถ",
+                            text = "เปิดแผนที่สถานีชาร์จบนจอล่างทันทีด้วยตำแหน่ง GPS ปัจจุบัน",
                             style = MaterialTheme.typography.bodySmall,
                             color = EvTextSecondary
                         )

@@ -783,6 +783,9 @@ class AppRepository(context: Context) {
                 aspectMode = aspect,
                 splitScreenEnabled = obj.optBoolean("splitScreenEnabled", false),
                 splitPaneRatio = splitRatio,
+                splitTopFraction = SplitLayoutMath.clampFraction(
+                    obj.optDouble("splitTopFraction", splitRatio.topWeight.toDouble()).toFloat()
+                ),
                 secondaryPaneMode = secondaryMode,
                 secondaryWebUrl = obj.optString("secondaryWebUrl", "https://www.google.com/maps")
                     .ifBlank { "https://www.google.com/maps" }
@@ -808,6 +811,7 @@ class AppRepository(context: Context) {
             put("aspectMode", s.aspectMode.name)
             put("splitScreenEnabled", s.splitScreenEnabled)
             put("splitPaneRatio", s.splitPaneRatio.name)
+            put("splitTopFraction", SplitLayoutMath.clampFraction(s.splitTopFraction).toDouble())
             put("secondaryPaneMode", s.secondaryPaneMode.name)
             put("secondaryWebUrl", s.secondaryWebUrl)
         }

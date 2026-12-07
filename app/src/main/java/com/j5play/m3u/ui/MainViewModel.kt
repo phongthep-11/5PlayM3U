@@ -19,6 +19,7 @@ import com.j5play.m3u.data.M3uChannel
 import com.j5play.m3u.data.M3uNetworkFetcher
 import com.j5play.m3u.data.M3uPlaylistSource
 import com.j5play.m3u.data.SecondaryPaneMode
+import com.j5play.m3u.data.SplitLayoutMath
 import com.j5play.m3u.data.SplitPaneRatio
 import com.j5play.m3u.data.WebHistoryItem
 import com.j5play.m3u.ui.components.ChannelLogoLoader
@@ -449,12 +450,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updateSplitPaneRatio(ratio: SplitPaneRatio) {
-        repository.updateSettings { it.copy(splitPaneRatio = ratio) }
+        repository.updateSettings {
+            it.copy(
+                splitPaneRatio = ratio,
+                splitTopFraction = ratio.topWeight
+            )
+        }
+    }
+
+    fun updateSplitTopFraction(fraction: Float) {
+        val clamped = SplitLayoutMath.clampFraction(fraction)
+        repository.updateSettings { it.copy(splitTopFraction = clamped) }
     }
 
     fun cycleSplitPaneRatio() {
         val next = settings.value.splitPaneRatio.next()
-        repository.updateSettings { it.copy(splitPaneRatio = next) }
+        repository.updateSettings {
+            it.copy(
+                splitPaneRatio = next,
+                splitTopFraction = next.topWeight
+            )
+        }
     }
 
     fun updateSecondaryPaneMode(mode: SecondaryPaneMode) {

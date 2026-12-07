@@ -45,6 +45,28 @@ enum class SplitPaneRatio(
     }
 }
 
+object SplitLayoutMath {
+    const val MIN_FRACTION = 0.25f
+    const val MAX_FRACTION = 0.75f
+
+    fun clampFraction(fraction: Float): Float {
+        if (fraction.isNaN() || fraction.isInfinite()) return SplitPaneRatio.COMPACT_TOP.topWeight
+        return fraction.coerceIn(MIN_FRACTION, MAX_FRACTION)
+    }
+
+    fun applyDragDelta(currentFraction: Float, deltaPx: Float, totalSizePx: Float): Float {
+        if (totalSizePx <= 1f || deltaPx.isNaN() || deltaPx.isInfinite()) {
+            return clampFraction(currentFraction)
+        }
+        return clampFraction(currentFraction + (deltaPx / totalSizePx))
+    }
+
+    fun formatRatioLabel(topFraction: Float): String {
+        val topPct = (clampFraction(topFraction) * 100f).toInt()
+        return "$topPct:${100 - topPct}"
+    }
+}
+
 enum class SecondaryPaneMode(val label: String) {
     WEB2("เว็บ 2"),
     M3U_LIBRARY("ทีวี M3U"),
@@ -110,6 +132,7 @@ data class AppSettings(
     val aspectMode: VideoAspectMode = VideoAspectMode.FIT,
     val splitScreenEnabled: Boolean = false,
     val splitPaneRatio: SplitPaneRatio = SplitPaneRatio.COMPACT_TOP,
+    val splitTopFraction: Float = SplitPaneRatio.COMPACT_TOP.topWeight,
     val secondaryPaneMode: SecondaryPaneMode = SecondaryPaneMode.WEB2,
     val secondaryWebUrl: String = "https://www.google.com/maps"
 )

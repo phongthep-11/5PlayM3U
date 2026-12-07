@@ -44,13 +44,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DesktopWindows
+import androidx.compose.material.icons.rounded.EvStation
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -93,7 +94,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.j5play.m3u.data.BookmarkItem
 import com.j5play.m3u.data.M3uChannel
 import com.j5play.m3u.data.SecondaryPaneMode
-import com.j5play.m3u.data.SplitPaneRatio
 import com.j5play.m3u.player.CarCommand
 import com.j5play.m3u.ui.components.ChannelLogoAvatar
 import com.j5play.m3u.ui.theme.EvAmber
@@ -148,6 +148,8 @@ internal fun launchNativeGoogleMaps(context: Context): Boolean {
     return runCatching { context.startActivity(fallbackGeo) }.isSuccess
 }
 
+internal const val EV_CHARGER_MAPS_URL = "https://www.google.com/maps/search/EV+charging+station/"
+
 internal const val SECONDARY_MOBILE_UA =
     "Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36"
 internal const val SECONDARY_DESKTOP_UA =
@@ -158,7 +160,7 @@ internal fun SecondarySplitPane(
     modifier: Modifier = Modifier,
     isLandscapeSplit: Boolean,
     secondaryMode: SecondaryPaneMode,
-    splitRatio: SplitPaneRatio,
+    ratioLabel: String,
     secondaryUrl: String,
     secondaryTitle: String,
     secondaryDesktopMode: Boolean,
@@ -187,7 +189,7 @@ internal fun SecondarySplitPane(
     onWebReload: () -> Unit,
     onToggleDesktop: () -> Unit,
     onTapAddressBar: () -> Unit,
-    onLaunchNativeMaps: () -> Unit,
+    onSendCurrentToPrimary: () -> Unit,
     onRequestLocationPermission: ((Boolean) -> Unit) -> Unit,
     onPlayChannelInSecondary: (M3uChannel) -> Unit,
     onToggleFavoriteChannel: (M3uChannel) -> Unit,
@@ -199,7 +201,7 @@ internal fun SecondarySplitPane(
     ) {
         SecondarySplitHeaderBar(
             secondaryMode = secondaryMode,
-            splitRatio = splitRatio,
+            ratioLabel = ratioLabel,
             isLandscapeSplit = isLandscapeSplit,
             onSelectMode = onSelectMode,
             onCycleRatio = onCycleRatio,
@@ -216,10 +218,13 @@ internal fun SecondarySplitPane(
                 onBack = onWebBack,
                 onForward = onWebForward,
                 onReload = onWebReload,
+                onSendToTop = onSendCurrentToPrimary,
                 onOpenMaps = {
                     onOpenUrlInSecondary("https://www.google.com/maps", false, "Google Maps")
                 },
-                onLaunchNativeMaps = onLaunchNativeMaps,
+                onOpenEvChargers = {
+                    onOpenUrlInSecondary(EV_CHARGER_MAPS_URL, false, "สถานีชาร์จ EV ใกล้ฉัน")
+                },
                 onToggleDesktop = onToggleDesktop,
                 onTapAddressBar = onTapAddressBar
             )
@@ -301,7 +306,9 @@ internal fun SecondarySplitPane(
                     bookmarks = bookmarks,
                     channels = channels,
                     favoriteChannelIds = favoriteChannelIds,
-                    onLaunchNativeMaps = onLaunchNativeMaps,
+                    onOpenEvChargers = {
+                        onOpenUrlInSecondary(EV_CHARGER_MAPS_URL, false, "สถานีชาร์จ EV ใกล้ฉัน")
+                    },
                     onOpenWebApp = { url, title, desktop ->
                         onOpenUrlInSecondary(url, desktop, title)
                     },
@@ -315,7 +322,7 @@ internal fun SecondarySplitPane(
 @Composable
 private fun SecondarySplitHeaderBar(
     secondaryMode: SecondaryPaneMode,
-    splitRatio: SplitPaneRatio,
+    ratioLabel: String,
     isLandscapeSplit: Boolean,
     onSelectMode: (SecondaryPaneMode) -> Unit,
     onCycleRatio: () -> Unit,
@@ -371,7 +378,7 @@ private fun SecondarySplitHeaderBar(
             shape = RoundedCornerShape(14.dp)
         ) {
             Text(
-                text = splitRatio.label,
+                text = ratioLabel,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                 style = MaterialTheme.typography.labelSmall,
                 color = EvCyan,
@@ -414,8 +421,9 @@ private fun SecondaryWebToolbar(
     onBack: () -> Unit,
     onForward: () -> Unit,
     onReload: () -> Unit,
+    onSendToTop: () -> Unit,
     onOpenMaps: () -> Unit,
-    onLaunchNativeMaps: () -> Unit,
+    onOpenEvChargers: () -> Unit,
     onToggleDesktop: () -> Unit,
     onTapAddressBar: () -> Unit
 ) {
@@ -465,6 +473,14 @@ private fun SecondaryWebToolbar(
             }
         }
 
+        IconButton(onClick = onSendToTop, modifier = Modifier.size(32.dp)) {
+            Icon(
+                Icons.Rounded.ArrowUpward,
+                contentDescription = "ส่งหน้านี้ขึ้นจอบน",
+                tint = EvCyan,
+                modifier = Modifier.size(18.dp)
+            )
+        }
         IconButton(onClick = onOpenMaps, modifier = Modifier.size(32.dp)) {
             Icon(
                 Icons.Rounded.Map,
@@ -473,11 +489,11 @@ private fun SecondaryWebToolbar(
                 modifier = Modifier.size(17.dp)
             )
         }
-        IconButton(onClick = onLaunchNativeMaps, modifier = Modifier.size(32.dp)) {
+        IconButton(onClick = onOpenEvChargers, modifier = Modifier.size(32.dp)) {
             Icon(
-                Icons.Rounded.Navigation,
-                contentDescription = "เปิดแอป Google Maps ตัวจริง",
-                tint = Color(0xFF60A5FA),
+                Icons.Rounded.EvStation,
+                contentDescription = "หาสถานีชาร์จ EV ใกล้ฉัน",
+                tint = EvAmber,
                 modifier = Modifier.size(17.dp)
             )
         }
@@ -749,7 +765,7 @@ private fun SecondaryAppsHub(
     bookmarks: List<BookmarkItem>,
     channels: List<M3uChannel>,
     favoriteChannelIds: Set<String>,
-    onLaunchNativeMaps: () -> Unit,
+    onOpenEvChargers: () -> Unit,
     onOpenWebApp: (url: String, title: String, desktop: Boolean) -> Unit,
     onPlayChannel: (M3uChannel) -> Unit
 ) {
@@ -770,33 +786,33 @@ private fun SecondaryAppsHub(
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(onClick = onLaunchNativeMaps),
-                color = Color(0xFF132642),
+                    .clickable(onClick = onOpenEvChargers),
+                color = Color(0xFF10281F),
                 shape = RoundedCornerShape(14.dp)
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(1.dp, Color(0xFF60A5FA).copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                        .border(1.dp, EvEmerald.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
                         .padding(horizontal = 12.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Navigation,
+                        imageVector = Icons.Rounded.EvStation,
                         contentDescription = null,
-                        tint = Color(0xFF60A5FA),
-                        modifier = Modifier.size(20.dp)
+                        tint = EvEmerald,
+                        modifier = Modifier.size(21.dp)
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "เปิดแอป Google Maps ตัวจริง (นำทาง)",
+                            text = "ค้นหาสถานีชาร์จ EV ใกล้ฉัน",
                             style = MaterialTheme.typography.labelLarge,
                             color = Color.White,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "สลับไปนำทางเต็มระบบเมื่อเตรียมออกรถ",
+                            text = "เปิด Google Maps + GPS บนจอล่างทันที",
                             style = MaterialTheme.typography.labelSmall,
                             color = EvTextSecondary
                         )
