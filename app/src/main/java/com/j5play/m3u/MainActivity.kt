@@ -21,7 +21,6 @@ import com.j5play.m3u.ui.CarTheaterScreen
 import com.j5play.m3u.ui.J5AppScreen
 import com.j5play.m3u.ui.MainViewModel
 import com.j5play.m3u.ui.theme.J5PlayTheme
-import com.j5play.m3u.web.ShareIntentParser
 
 class MainActivity : ComponentActivity() {
 
@@ -44,7 +43,7 @@ class MainActivity : ComponentActivity() {
         if (isLaunchedOnCarDisplay(intent)) {
             isTheaterMode = true
         }
-        handleIncomingShareIntent(intent)
+        handleIncomingViewIntent(intent)
 
         setContent {
             LaunchedEffect(isTheaterMode) {
@@ -84,7 +83,7 @@ class MainActivity : ComponentActivity() {
         if (isLaunchedOnCarDisplay(intent)) {
             isTheaterMode = true
         }
-        handleIncomingShareIntent(intent)
+        handleIncomingViewIntent(intent)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -106,21 +105,19 @@ class MainActivity : ComponentActivity() {
         val uiModeType = resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK
         if (uiModeType == Configuration.UI_MODE_TYPE_CAR) return true
 
-        return launchIntent?.categories?.contains("android.intent.category.CAR_LAUNCHER") == true
+        val cats = launchIntent?.categories ?: return false
+        return cats.contains("android.intent.category.CAR_LAUNCHER") ||
+            cats.contains("androidx.car.app.category.NAVIGATION") ||
+            cats.contains("android.intent.category.APP_MAPS")
     }
 
-    private fun handleIncomingShareIntent(incoming: Intent?) {
-        if (incoming?.action != Intent.ACTION_SEND) return
-        val sharedText = incoming.getStringExtra(Intent.EXTRA_TEXT)
-        val sharedSubject = incoming.getStringExtra(Intent.EXTRA_SUBJECT)
-        val parsed = ShareIntentParser.parseSharedText(sharedText, sharedSubject) ?: return
-        viewModel.sendUrlToCar(
-            input = parsed.url,
-            desktopMode = false,
-            titleHint = parsed.titleHint
-        )
-        viewModel.showToastMessage("รับลิงก์แล้ว พร้อมเล่นบนจอรถทันที")
-        // Clear action so configuration changes do not re-trigger
+    private fun handleIncomingViewIntent(incoming: Intent?) {
+        if (incoming?.action != Intent.ACTION_VIEW) return
+        val url = incoming.dataString?.takeIf {
+            it.startsWith("http://", ignoreCase = true) ||
+                it.startsWith("https://", ignoreCase = true)
+        } ?: return
+        viewModel.sendUrlToCar(input = url, desktopMode = false)
         incoming.action = Intent.ACTION_MAIN
     }
 

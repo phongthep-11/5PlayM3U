@@ -3,16 +3,14 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
-    <!-- Android Auto Car App / Surface permissions -->
-    <uses-permission android:name="androidx.car.app.NAVIGATION_TEMPLATES" />
-    <uses-permission android:name="androidx.car.app.MAP_TEMPLATES" />
+    <!-- Android Auto Parked App surface & map permissions -->
     <uses-permission android:name="androidx.car.app.ACCESS_SURFACE" />
+    <uses-permission android:name="androidx.car.app.MAP_TEMPLATES" />
 
     <!-- Allow inspecting Android Auto package presence/version in the built-in diagnostic card -->
     <queries>
@@ -49,8 +47,9 @@
             android:resource="@xml/automotive_app_desc" />
 
         <!--
-          Primary Activity supporting BOTH Phone UI and Android 15/16+ Android Auto Parked App
-          (CAR_LAUNCHER + resizeableActivity) so Unknown sources unlocks full-screen YouTube & M3U!
+          Primary Activity for Android 15/16+ Android Auto Parked App (CAR_LAUNCHER).
+          No MediaBrowserService or CarAppService is declared in this manifest so Android Auto
+          never fails with "Can't connect" bindService errors and directly projects MainActivity!
         -->
         <activity
             android:name=".MainActivity"
@@ -69,11 +68,16 @@
                 <category android:name="android.intent.category.APP_MAPS" />
             </intent-filter>
 
-            <!-- Receive shared YouTube / web / stream links from other apps (Share -> J5PlayM3U) -->
             <intent-filter>
-                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="text/plain" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <category android:name="android.intent.category.CAR_LAUNCHER" />
+                <category android:name="androidx.car.app.category.NAVIGATION" />
+                <category android:name="android.intent.category.APP_MAPS" />
+
+                <data android:scheme="http" />
+                <data android:scheme="https" />
             </intent-filter>
 
             <layout
@@ -91,36 +95,21 @@
                 android:value="5.0" />
         </activity>
 
-        <!--
-          Optional Audio-only M3U MediaLibraryService: disabled by default so CAR_LAUNCHER
-          takes priority for full-screen YouTube + M3U video on Android 15/16.
-          Can be toggled on in Settings for audio-only driving mode or Android 13/14 phones.
-        -->
-        <service
-            android:name=".media.J5MediaLibraryService"
-            android:enabled="false"
+        <!-- Dedicated lightweight Share receiver so sharing from YouTube app saves straight into J5PlayM3U -->
+        <activity
+            android:name=".ShareReceiverActivity"
+            android:excludeFromRecents="true"
             android:exported="true"
-            android:foregroundServiceType="mediaPlayback"
-            android:icon="@mipmap/ic_launcher"
-            android:label="@string/app_name">
+            android:label="@string/app_name"
+            android:launchMode="singleTop"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
             <intent-filter>
-                <action android:name="androidx.media3.session.MediaLibraryService" />
-                <action android:name="android.media.browse.MediaBrowserService" />
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
             </intent-filter>
-        </service>
-
-        <!-- Optional CarAppService (disabled by default; used only for Play Internal Testing / DHU) -->
-        <service
-            android:name=".car.J5CarAppService"
-            android:enabled="false"
-            android:exported="true"
-            android:icon="@mipmap/ic_launcher"
-            android:label="@string/app_name">
-            <intent-filter>
-                <action android:name="androidx.car.app.CarAppService" />
-                <category android:name="androidx.car.app.category.NAVIGATION" />
-            </intent-filter>
-        </service>
+        </activity>
 
         <!-- FileProvider for in-app Cloud APK update installation -->
         <provider

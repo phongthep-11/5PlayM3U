@@ -1356,10 +1356,7 @@ private fun SettingsAndGuideTab(
     val context = LocalContext.current
     var homeUrlInput by remember(settings.homeUrl) { mutableStateOf(settings.homeUrl) }
     var zoomSlider by remember(settings.webZoomPercent) { mutableIntStateOf(settings.webZoomPercent) }
-    var audioOnlyMode by remember {
-        mutableStateOf(AndroidAutoDiagnostics.isAudioOnlyMediaServiceEnabled(context))
-    }
-    val diagnosticReport = remember(context, audioOnlyMode) { AndroidAutoDiagnostics.inspect(context) }
+    val diagnosticReport = remember(context) { AndroidAutoDiagnostics.inspect(context) }
 
     Column(
         modifier = Modifier
@@ -1397,47 +1394,29 @@ private fun SettingsAndGuideTab(
                 Text(
                     text = "• ระบบปฏิบัติการ: ${diagnosticReport.androidVersionLabel} (API ${diagnosticReport.sdkInt})\n" +
                         "• แอป Android Auto: ${if (diagnosticReport.androidAutoInstalled) "ติดตั้งแล้ว (${diagnosticReport.androidAutoVersion ?: "ไม่ทราบเวอร์ชัน"})" else "ไม่พบในเครื่อง"}\n" +
-                        "• โหมดจอภาพเต็มจอ YouTube + M3U (Parked Car-Launcher): ${if (diagnosticReport.parkedCarLauncherRegistered && !audioOnlyMode) "เปิดใช้งานอยู่ (รองรับ Android 15/16+)" else "ปิดชั่วคราว (อยู่ในโหมดเสียงอย่างเดียว)"}\n" +
-                        "• โหมดฟังเสียง M3U อย่างเดียว (MediaBrowserService): ${if (audioOnlyMode) "เปิดใช้งาน" else "ปิดไว้เพื่อให้ไอคอนเปิดหน้าจอวิดีโอ YouTube เต็มจอ"}\n" +
+                        "• โหมดจอภาพเต็มจอ YouTube + M3U (Parked Car-Launcher): ${if (diagnosticReport.parkedCarLauncherRegistered) "พร้อมใช้งาน (ตัดบริการเสียงเก่าที่ทำให้ขึ้นเชื่อมต่อไม่ได้ออกแล้ว)" else "ไม่พบการลงทะเบียน"}\n" +
                         "• แหล่งที่ติดตั้งแอป: ${if (diagnosticReport.isInstalledFromPlayStore) "Google Play Store" else "ติดตั้งจากไฟล์ APK โดยตรง (${diagnosticReport.installerPackage ?: "sideload"})"}",
                     style = MaterialTheme.typography.bodySmall,
                     color = EvTextSecondary
                 )
-                if (diagnosticReport.isAndroid15OrHigher && diagnosticReport.parkedCarLauncherRegistered && !audioOnlyMode) {
+                if (diagnosticReport.isAndroid15OrHigher && diagnosticReport.parkedCarLauncherRegistered) {
                     Text(
-                        text = "พร้อมใช้งาน YouTube & M3U เต็มจอบน Android 15/16+: เข้าตั้งค่า Android Auto → เปิด Unknown sources → เข้า \"ปรับแต่งตัวเปิดแอป (Customize launcher)\" ติ๊กเปิด J5PlayM3U แล้วเปิดใช้งานขณะจอดรถ (เกียร์ P) ได้ทันที!",
+                        text = "แก้ไขอาการ 'เชื่อมต่อไม่ได้' แล้ว (v1.3.1): หากอัปเดตมาจาก v1.2.0/v1.3.0 กรุณากดปุ่ม 'ล้างแคชแอป Android Auto' ด้านล่าง 1 ครั้ง (เลือก บังคับหยุด + ล้างแคช) เพื่อให้ Android Auto ล้างค่าบริการเสียงตัวเก่าออก จากนั้นจอดรถเข้าเกียร์ P แล้วเปิด J5PlayM3U บนจอรถเพื่อดู YouTube เต็มจอได้ทันที!",
                         style = MaterialTheme.typography.bodySmall,
                         color = EvEmerald
                     )
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                Button(
+                    onClick = {
+                        val intent = Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:${AndroidAutoDiagnostics.ANDROID_AUTO_PACKAGE}")
+                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        runCatching { context.startActivity(intent) }
+                    },
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "สลับเป็นโหมดฟังเสียง M3U อย่างเดียวขณะขับ",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "ปิดไว้ (ค่าเริ่มต้น) เพื่อดูภาพ YouTube + M3U เต็มจอบน Android 15/16",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = EvTextSecondary
-                        )
-                    }
-                    Switch(
-                        checked = audioOnlyMode,
-                        onCheckedChange = { enabled ->
-                            AndroidAutoDiagnostics.setAudioOnlyMediaServiceEnabled(context, enabled)
-                            audioOnlyMode = enabled
-                            onNotify(
-                                if (enabled) "สลับเป็นโหมดฟังเสียง M3U แล้ว (กรุณาต่อ Android Auto ใหม่)"
-                                else "สลับกลับเป็นโหมดภาพเต็มจอ YouTube + M3U แล้ว"
-                            )
-                        }
-                    )
+                    Text("เปิดข้อมูลแอป Android Auto (กด บังคับหยุด + ล้างแคช)")
                 }
                 OutlinedButton(
                     onClick = {
