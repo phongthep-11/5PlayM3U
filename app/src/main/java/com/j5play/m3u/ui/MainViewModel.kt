@@ -18,6 +18,8 @@ import com.j5play.m3u.data.LocalVideoItem
 import com.j5play.m3u.data.M3uChannel
 import com.j5play.m3u.data.M3uNetworkFetcher
 import com.j5play.m3u.data.M3uPlaylistSource
+import com.j5play.m3u.data.SecondaryPaneMode
+import com.j5play.m3u.data.SplitPaneRatio
 import com.j5play.m3u.data.WebHistoryItem
 import com.j5play.m3u.ui.components.ChannelLogoLoader
 import com.j5play.m3u.updater.AppUpdateManager
@@ -439,6 +441,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun updateAutoReconnectStreams(enabled: Boolean) {
         repository.updateSettings { it.copy(autoReconnectStreams = enabled) }
         notify(if (enabled) "เปิดเชื่อมต่อสตรีม M3U ใหม่อัตโนมัติแล้ว" else "ปิดเชื่อมต่อสตรีม M3U ใหม่อัตโนมัติแล้ว")
+    }
+
+    fun updateSplitScreenEnabled(enabled: Boolean) {
+        repository.updateSettings { it.copy(splitScreenEnabled = enabled) }
+        notify(if (enabled) "เปิดโหมดแบ่ง 2 จอบน–ล่างแล้ว" else "กลับสู่โหมดหน้าจอเดียวแล้ว")
+    }
+
+    fun updateSplitPaneRatio(ratio: SplitPaneRatio) {
+        repository.updateSettings { it.copy(splitPaneRatio = ratio) }
+    }
+
+    fun cycleSplitPaneRatio() {
+        val next = settings.value.splitPaneRatio.next()
+        repository.updateSettings { it.copy(splitPaneRatio = next) }
+    }
+
+    fun updateSecondaryPaneMode(mode: SecondaryPaneMode) {
+        repository.updateSettings { it.copy(secondaryPaneMode = mode) }
+    }
+
+    fun updateSecondaryWebUrl(url: String) {
+        val clean = url.trim()
+        if (clean.isEmpty()) return
+        val resolved = WebAdBlocker.resolveUrlOrYouTubeSearch(clean)
+        repository.updateSettings { it.copy(secondaryWebUrl = resolved) }
     }
 
     // ---- Phone Preview ----

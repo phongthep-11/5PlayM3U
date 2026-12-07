@@ -38,4 +38,12 @@ class WebAdBlockerTest {
         val search = WebAdBlocker.resolveUrlOrYouTubeSearch("เพลงขับรถ ชิลๆ")
         assertTrue(search.startsWith("https://m.youtube.com/results?search_query="))
     }
+
+    @Test
+    fun fullscreenHelperGuardsAgainstPortraitBlackHalf() {
+        val js = WebAdBlocker.installVideoFullscreenHelperJs(autoFullscreen = true)
+        assertTrue(js.contains("__j5IsLandscapeViewport"))
+        assertTrue(js.contains("addEventListener('resize'"))
+        assertTrue(js.contains("__j5ExitImmersiveFullscreen"))
+    }
 }

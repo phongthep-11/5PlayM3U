@@ -761,6 +761,12 @@ class AppRepository(context: Context) {
             val uiScale = runCatching {
                 CarUiScale.valueOf(obj.optString("carUiScale", CarUiScale.STANDARD.name))
             }.getOrDefault(CarUiScale.STANDARD)
+            val splitRatio = runCatching {
+                SplitPaneRatio.valueOf(obj.optString("splitPaneRatio", SplitPaneRatio.COMPACT_TOP.name))
+            }.getOrDefault(SplitPaneRatio.COMPACT_TOP)
+            val secondaryMode = runCatching {
+                SecondaryPaneMode.valueOf(obj.optString("secondaryPaneMode", SecondaryPaneMode.WEB2.name))
+            }.getOrDefault(SecondaryPaneMode.WEB2)
 
             AppSettings(
                 homeUrl = obj.optString("homeUrl", "https://m.youtube.com"),
@@ -774,7 +780,12 @@ class AppRepository(context: Context) {
                 lastMode = mode,
                 lastUrl = obj.optString("lastUrl", "https://m.youtube.com"),
                 lastChannelId = obj.optString("lastChannelId").takeIf { it.isNotBlank() },
-                aspectMode = aspect
+                aspectMode = aspect,
+                splitScreenEnabled = obj.optBoolean("splitScreenEnabled", false),
+                splitPaneRatio = splitRatio,
+                secondaryPaneMode = secondaryMode,
+                secondaryWebUrl = obj.optString("secondaryWebUrl", "https://www.google.com/maps")
+                    .ifBlank { "https://www.google.com/maps" }
             )
         } catch (_: Exception) {
             AppSettings()
@@ -795,6 +806,10 @@ class AppRepository(context: Context) {
             put("lastUrl", s.lastUrl)
             put("lastChannelId", s.lastChannelId ?: "")
             put("aspectMode", s.aspectMode.name)
+            put("splitScreenEnabled", s.splitScreenEnabled)
+            put("splitPaneRatio", s.splitPaneRatio.name)
+            put("secondaryPaneMode", s.secondaryPaneMode.name)
+            put("secondaryWebUrl", s.secondaryWebUrl)
         }
         writeTextAtomic(settingsFile, obj.toString())
     }

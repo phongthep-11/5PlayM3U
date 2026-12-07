@@ -176,7 +176,12 @@ object WebAdBlocker {
                 'body.j5-immersive-video .j5-fs-target {',
                 '  position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important;',
                 '  max-width: 100vw !important; max-height: 100vh !important; z-index: 2147483640 !important;',
-                '  background: #000 !important; object-fit: contain !important;',
+                '  background: #000 !important; display: flex !important; align-items: center !important;',
+                '  justify-content: center !important; margin: 0 !important; padding: 0 !important;',
+                '}',
+                'body.j5-immersive-video .j5-fs-target video {',
+                '  width: 100% !important; height: 100% !important; max-width: 100vw !important; max-height: 100vh !important;',
+                '  object-fit: contain !important;',
                 '}'
               ].join('\n');
               (document.head || document.documentElement).appendChild(st);
@@ -186,6 +191,13 @@ object WebAdBlocker {
               return location.hostname.indexOf('youtube.com') === -1 ||
                 location.pathname.indexOf('/watch') === 0 ||
                 location.pathname.indexOf('/shorts') === 0;
+            };
+
+            // Avoid turning the bottom half of a tall portrait screen (e.g. JAECOO 5 EV single-pane)
+            // into an empty black void when playing 16:9 videos; allow auto-fullscreen in landscape
+            // viewports (including the ~16:9 top pane of Dual Split View!).
+            window.__j5IsLandscapeViewport = function() {
+              return window.innerWidth >= (window.innerHeight * 0.92);
             };
 
             window.__j5FindVideoContainer = function() {
@@ -236,7 +248,9 @@ object WebAdBlocker {
               document.addEventListener('play', function(ev) {
                 if (!window.__j5AutoFsEnabled) return;
                 if (ev.target && ev.target.tagName === 'VIDEO') {
-                  if (window.__j5IsYouTubeWatchPage() && !window.__j5IsImmersiveFullscreen()) {
+                  if (window.__j5IsYouTubeWatchPage() &&
+                      window.__j5IsLandscapeViewport() &&
+                      !window.__j5IsImmersiveFullscreen()) {
                     var ok = window.__j5SetImmersiveFullscreen(true);
                     if (ok && window.J5CarBridge && window.J5CarBridge.onFullscreenChanged) {
                       window.J5CarBridge.onFullscreenChanged(true);
@@ -250,10 +264,16 @@ object WebAdBlocker {
                   window.__j5ExitImmersiveFullscreen();
                 }
               };
+              var cleanupOnResize = function() {
+                if (!window.__j5IsLandscapeViewport() && window.__j5IsImmersiveFullscreen()) {
+                  window.__j5ExitImmersiveFullscreen();
+                }
+              };
               window.addEventListener('popstate', cleanupOnNav);
               window.addEventListener('hashchange', cleanupOnNav);
               window.addEventListener('yt-navigate-start', cleanupOnNav);
               window.addEventListener('yt-navigate-finish', cleanupOnNav);
+              window.addEventListener('resize', cleanupOnResize);
             }
           } catch(e) {}
         })();

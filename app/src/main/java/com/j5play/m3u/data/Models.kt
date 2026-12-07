@@ -29,6 +29,28 @@ enum class CarUiScale(
     EXTRA_LARGE("Extra Large", 1.28f, 145)
 }
 
+enum class SplitPaneRatio(
+    val label: String,
+    val topWeight: Float,
+    val bottomWeight: Float
+) {
+    COMPACT_TOP("42:58", 0.42f, 0.58f),
+    BALANCED("50:50", 0.50f, 0.50f),
+    LARGE_TOP("60:40", 0.60f, 0.40f);
+
+    fun next(): SplitPaneRatio = when (this) {
+        COMPACT_TOP -> BALANCED
+        BALANCED -> LARGE_TOP
+        LARGE_TOP -> COMPACT_TOP
+    }
+}
+
+enum class SecondaryPaneMode(val label: String) {
+    WEB2("เว็บ 2"),
+    M3U_LIBRARY("ทีวี M3U"),
+    APPS_HUB("ทางลัด")
+}
+
 data class LocalVideoItem(
     val id: String = UUID.randomUUID().toString(),
     val title: String,
@@ -85,7 +107,11 @@ data class AppSettings(
     val lastMode: CarDisplayMode = CarDisplayMode.WEB,
     val lastUrl: String = "https://m.youtube.com",
     val lastChannelId: String? = null,
-    val aspectMode: VideoAspectMode = VideoAspectMode.FIT
+    val aspectMode: VideoAspectMode = VideoAspectMode.FIT,
+    val splitScreenEnabled: Boolean = false,
+    val splitPaneRatio: SplitPaneRatio = SplitPaneRatio.COMPACT_TOP,
+    val secondaryPaneMode: SecondaryPaneMode = SecondaryPaneMode.WEB2,
+    val secondaryWebUrl: String = "https://www.google.com/maps"
 )
 
 data class CarRuntimeState(

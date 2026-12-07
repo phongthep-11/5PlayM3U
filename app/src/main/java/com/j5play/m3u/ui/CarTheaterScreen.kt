@@ -66,6 +66,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Splitscreen
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.VideoFile
@@ -125,10 +126,14 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.j5play.m3u.data.AppSettings
 import com.j5play.m3u.data.BookmarkItem
 import com.j5play.m3u.data.CarDisplayMode
+import com.j5play.m3u.data.CarRuntimeState
 import com.j5play.m3u.data.LocalVideoItem
 import com.j5play.m3u.data.M3uChannel
+import com.j5play.m3u.data.SecondaryPaneMode
+import com.j5play.m3u.data.SplitPaneRatio
 import com.j5play.m3u.data.VideoAspectMode
 import com.j5play.m3u.data.WebHistoryItem
 import com.j5play.m3u.player.CarCommand
@@ -231,12 +236,64 @@ private val featuredServiceTiles = listOf(
     )
 )
 
+private data class PrimaryPaneProps(
+    val modifier: Modifier,
+    val activeTab: CarHubTab,
+    val carState: CarRuntimeState,
+    val settings: AppSettings,
+    val bookmarks: List<BookmarkItem>,
+    val webHistory: List<WebHistoryItem>,
+    val channels: List<M3uChannel>,
+    val favoriteChannelIds: Set<String>,
+    val recentChannelIds: List<String>,
+    val localVideos: List<LocalVideoItem>,
+    val immersiveFullscreen: Boolean,
+    val onSelectTab: (CarHubTab) -> Unit,
+    val onWebViewReady: (WebView) -> Unit,
+    val onFullscreenExitHookChanged: ((() -> Unit)?) -> Unit,
+    val onEnterFullscreen: () -> Unit
+)
+
+private data class SecondaryPaneProps(
+    val modifier: Modifier,
+    val isLandscapeSplit: Boolean,
+    val secondaryMode: SecondaryPaneMode,
+    val splitRatio: SplitPaneRatio,
+    val secondaryUrl: String,
+    val secondaryTitle: String,
+    val secondaryDesktopMode: Boolean,
+    val secondaryCanGoBack: Boolean,
+    val secondaryIsLoading: Boolean,
+    val secondaryErrorMessage: String?,
+    val carState: CarRuntimeState,
+    val settings: AppSettings,
+    val bookmarks: List<BookmarkItem>,
+    val channels: List<M3uChannel>,
+    val favoriteChannelIds: Set<String>,
+    val recentChannelIds: List<String>,
+    val localVideos: List<LocalVideoItem>,
+    val primaryShowsVideoLibrary: Boolean,
+    val onSelectMode: (SecondaryPaneMode) -> Unit,
+    val onCycleRatio: () -> Unit,
+    val onSwapPanes: () -> Unit,
+    val onCloseSplit: () -> Unit,
+    val onWebViewReady: (WebView) -> Unit,
+    val onWebStateChanged: (String, String, Boolean, Boolean, String?) -> Unit,
+    val onOpenUrlInSecondary: (String, Boolean, String?) -> Unit,
+    val onWebBack: () -> Unit,
+    val onWebForward: () -> Unit,
+    val onWebReload: () -> Unit,
+    val onToggleDesktop: () -> Unit,
+    val onTapAddressBar: () -> Unit,
+    val onPlayChannelInSecondary: (M3uChannel) -> Unit,
+    val onEnterFullscreen: () -> Unit
+)
+
 /**
- * Car Browser & Video Library UI modeled after JN-PLAY Car Browser:
- * - 3-tab top pill bar: Services | Video Library | Browser + Search & Immersive Fullscreen buttons
- * - Persistent WebView with proper View.GONE hiding, audio isolation when M3U plays,
- *   Widevine L3 protected-media permission, cookie persistence, and lifecycle pause on ON_STOP
- * - Responsive Video Library (landscape split-pane on car display, stacked on portrait phone)
+ * Car Browser & Video Library UI with Dual Split View (ideal for portrait EV screens like JAECOO 5 EV):
+ * - 3-tab top pill bar: Services | Video Library | Browser + Split View, Search, Fullscreen & Settings
+ * - Dual Split View: Top YouTube/M3U + Bottom independent Web 2 (Maps/YouTube/News) or M3U/Apps Hub
+ * - Persistent WebViews with View.GONE hiding, audio isolation, Widevine L3, and lifecycle pause
  * - Car UI Scale (Standard / Large / Extra Large)
  */
 @Composable
@@ -259,10 +316,52 @@ fun CarTheaterScreen(
     var activeTab by remember(initialTab) { mutableStateOf(initialTab) }
     var immersiveFullscreen by remember { mutableStateOf(false) }
     var showSearchDialog by remember { mutableStateOf(false) }
+    var showSecondarySearchDialog by remember { mutableStateOf(false) }
     var showSafetyBanner by remember { mutableStateOf(true) }
+
+    val splitEnabled = settings.splitScreenEnabled
+    val splitRatio = settings.splitPaneRatio
+    val secondaryMode = settings.secondaryPaneMode
+    var splitSwapped by remember { mutableStateOf(false) }
 
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var exitHtml5FullscreenCallback by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    var secondaryWebViewRef by remember { mutableStateOf<WebView?>(null) }
+    var secondaryUrl by remember { mutableStateOf(settings.secondaryWebUrl) }
+    var secondaryTitle by remember {
+        mutableStateOf(
+            settings.secondaryWebUrl
+                .removePrefix("https://")
+                .removePrefix("http://")
+                .substringBefore('/')
+                .ifBlank { "เว็บที่ 2" }
+        )
+    }
+    var secondaryDesktopMode by remember { mutableStateOf(false) }
+    var secondaryCanGoBack by remember { mutableStateOf(false) }
+    var secondaryIsLoading by remember { mutableStateOf(false) }
+    var secondaryErrorMessage by remember { mutableStateOf<String?>(null) }
+
+    val splitEnabledState = rememberUpdatedState(splitEnabled)
+    val secondaryModeState = rememberUpdatedState(secondaryMode)
+
+    fun openUrlInSecondary(rawInput: String, desktop: Boolean = secondaryDesktopMode, titleHint: String? = null) {
+        val resolved = WebAdBlocker.resolveUrlOrYouTubeSearch(rawInput)
+        secondaryUrl = resolved
+        secondaryDesktopMode = desktop
+        secondaryErrorMessage = null
+        if (!titleHint.isNullOrBlank()) {
+            secondaryTitle = titleHint
+        }
+        viewModel.updateSecondaryWebUrl(resolved)
+        viewModel.updateSecondaryPaneMode(SecondaryPaneMode.WEB2)
+        secondaryWebViewRef?.apply {
+            onResume()
+            this.settings.userAgentString = if (desktop) SECONDARY_DESKTOP_UA else SECONDARY_MOBILE_UA
+            loadUrl(resolved)
+        }
+    }
 
     LaunchedEffect(Unit) {
         delay(5_000L)
@@ -274,20 +373,26 @@ fun CarTheaterScreen(
         viewModel.carBridge.commands.collect { cmd ->
             when (cmd) {
                 is CarCommand.OpenUrl, CarCommand.ResumeWeb -> activeTab = CarHubTab.BROWSER
-                is CarCommand.PlayChannel -> activeTab = CarHubTab.VIDEO_LIBRARY
+                is CarCommand.PlayChannel -> {
+                    val playingInSecondaryPane = splitEnabledState.value &&
+                        secondaryModeState.value == SecondaryPaneMode.M3U_LIBRARY
+                    if (!playingInSecondaryPane) {
+                        activeTab = CarHubTab.VIDEO_LIBRARY
+                    }
+                }
                 else -> Unit
             }
         }
     }
 
-    // Pause WebView HTML5 media cleanly when switching to M3U/Local Video Library so audio never overlaps
-    val isM3uVideoActive = activeTab == CarHubTab.VIDEO_LIBRARY &&
+    // Pause Primary WebView HTML5 media cleanly ONLY when Primary WebView is hidden while M3U plays
+    val isPrimaryM3uActive = activeTab == CarHubTab.VIDEO_LIBRARY &&
         carState.mode == CarDisplayMode.M3U_PLAYER &&
         carState.currentChannel != null
 
-    LaunchedEffect(isM3uVideoActive, activeTab, webViewRef) {
+    LaunchedEffect(isPrimaryM3uActive, activeTab, webViewRef) {
         val wv = webViewRef ?: return@LaunchedEffect
-        if (isM3uVideoActive) {
+        if (isPrimaryM3uActive) {
             wv.evaluateJavascript(
                 "(function(){ document.querySelectorAll('video,audio').forEach(function(m){ try{ m.pause(); }catch(e){} }); })();",
                 null
@@ -319,6 +424,7 @@ fun CarTheaterScreen(
         enabled = exitHtml5FullscreenCallback != null ||
             immersiveFullscreen ||
             (activeTab == CarHubTab.BROWSER && (carState.isWebFullscreen || carState.canGoBack)) ||
+            (splitEnabled && secondaryMode == SecondaryPaneMode.WEB2 && secondaryCanGoBack) ||
             activeTab != CarHubTab.SERVICES
     ) {
         when {
@@ -335,6 +441,9 @@ fun CarTheaterScreen(
             activeTab == CarHubTab.BROWSER && (carState.isWebFullscreen || webViewRef?.canGoBack() == true) -> {
                 viewModel.carBridge.webBack()
             }
+            splitEnabled && secondaryMode == SecondaryPaneMode.WEB2 && secondaryWebViewRef?.canGoBack() == true -> {
+                secondaryWebViewRef?.goBack()
+            }
             activeTab != CarHubTab.SERVICES -> activeTab = CarHubTab.SERVICES
         }
     }
@@ -350,6 +459,7 @@ fun CarTheaterScreen(
     if (showSearchDialog) {
         QuickSearchOrUrlDialog(
             initialText = "",
+            title = "ค้นหา YouTube หรือเปิดเว็บไซต์",
             onDismiss = { showSearchDialog = false },
             onSubmit = { queryOrUrl ->
                 showSearchDialog = false
@@ -358,6 +468,263 @@ fun CarTheaterScreen(
             }
         )
     }
+
+    if (showSecondarySearchDialog) {
+        QuickSearchOrUrlDialog(
+            initialText = "",
+            title = "ค้นหา YouTube หรือเปิดเว็บ (จอที่ 2)",
+            onDismiss = { showSecondarySearchDialog = false },
+            onSubmit = { queryOrUrl ->
+                showSecondarySearchDialog = false
+                openUrlInSecondary(queryOrUrl, secondaryDesktopMode)
+            }
+        )
+    }
+
+    // Preserve both live WebViews and ExoPlayer seamlessly across Split View toggles and Top/Bottom swaps
+    val primaryPaneSlot = remember(viewModel, onPickM3uFile, onPickLocalVideo) {
+        movableContentOf<PrimaryPaneProps> { p ->
+            Box(modifier = p.modifier) {
+                TheaterWebBrowser(
+                    isVisible = p.activeTab == CarHubTab.BROWSER,
+                    initialUrl = p.carState.currentUrl.ifBlank { p.settings.homeUrl },
+                    desktopMode = p.carState.desktopMode,
+                    zoomPercent = p.carState.webZoomPercent,
+                    adBlockEnabled = p.settings.adBlockEnabled,
+                    autoFullscreenVideo = p.settings.autoFullscreenVideo,
+                    blockPopups = p.settings.blockPopups,
+                    viewModel = viewModel,
+                    onWebViewReady = p.onWebViewReady,
+                    onFullscreenExitHookChanged = p.onFullscreenExitHookChanged
+                )
+
+                if (p.activeTab == CarHubTab.SERVICES) {
+                    ServicesHubPanel(
+                        bookmarks = p.bookmarks,
+                        webHistory = p.webHistory,
+                        channels = p.channels,
+                        favoriteChannelIds = p.favoriteChannelIds,
+                        recentChannelIds = p.recentChannelIds,
+                        currentWebTitle = p.carState.currentTitle,
+                        currentWebUrl = p.carState.currentUrl,
+                        localVideoCount = p.localVideos.size,
+                        defaultDesktopMode = p.settings.defaultDesktopMode,
+                        onOpenServiceUrl = { url, title, desktop ->
+                            viewModel.sendUrlToCar(url, desktop, title)
+                            p.onSelectTab(CarHubTab.BROWSER)
+                        },
+                        onResumeBrowser = {
+                            if (p.carState.mode != CarDisplayMode.WEB) {
+                                viewModel.carBridge.switchToWeb()
+                            }
+                            p.onSelectTab(CarHubTab.BROWSER)
+                        },
+                        onOpenVideoLibrary = {
+                            p.onSelectTab(CarHubTab.VIDEO_LIBRARY)
+                        },
+                        onPlayQuickChannel = { ch ->
+                            viewModel.playChannelOnCar(ch)
+                            p.onSelectTab(CarHubTab.VIDEO_LIBRARY)
+                        }
+                    )
+                }
+
+                if (p.activeTab == CarHubTab.VIDEO_LIBRARY) {
+                    VideoLibraryPanel(
+                        channels = p.channels,
+                        favoriteChannelIds = p.favoriteChannelIds,
+                        recentChannelIds = p.recentChannelIds,
+                        localVideos = p.localVideos,
+                        activeChannel = p.carState.currentChannel.takeIf { p.carState.mode == CarDisplayMode.M3U_PLAYER },
+                        isPlaying = p.carState.isPlaying,
+                        aspectMode = p.carState.aspectMode,
+                        errorMessage = p.carState.errorMessage,
+                        autoReconnectStreams = p.settings.autoReconnectStreams,
+                        immersiveFullscreen = p.immersiveFullscreen,
+                        viewModel = viewModel,
+                        onPickLocalVideo = onPickLocalVideo,
+                        onPickM3uFile = onPickM3uFile,
+                        onPlayChannel = { viewModel.playChannelOnCar(it) },
+                        onToggleFavorite = { viewModel.toggleFavoriteChannel(it) },
+                        onPlayLocalVideo = { viewModel.playLocalVideo(it) },
+                        onDeleteLocalVideo = { viewModel.deleteLocalVideo(it) },
+                        onEnterFullscreen = p.onEnterFullscreen
+                    )
+                }
+
+                if (p.activeTab == CarHubTab.BROWSER && !p.carState.errorMessage.isNullOrBlank()) {
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(14.dp),
+                        color = MaterialTheme.colorScheme.error.copy(alpha = 0.92f),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = p.carState.errorMessage.orEmpty(),
+                                modifier = Modifier.weight(1f, fill = false),
+                                color = Color.White,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            TextButton(onClick = { viewModel.carBridge.webReload() }) {
+                                Text("ลองใหม่", color = Color.White, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    val secondaryPaneSlot = remember(viewModel, onPickM3uFile, onPickLocalVideo) {
+        movableContentOf<SecondaryPaneProps> { p ->
+            SecondarySplitPane(
+                modifier = p.modifier,
+                isLandscapeSplit = p.isLandscapeSplit,
+                secondaryMode = p.secondaryMode,
+                splitRatio = p.splitRatio,
+                secondaryUrl = p.secondaryUrl,
+                secondaryTitle = p.secondaryTitle,
+                secondaryDesktopMode = p.secondaryDesktopMode,
+                secondaryCanGoBack = p.secondaryCanGoBack,
+                secondaryIsLoading = p.secondaryIsLoading,
+                secondaryErrorMessage = p.secondaryErrorMessage,
+                zoomPercent = p.carState.webZoomPercent,
+                adBlockEnabled = p.settings.adBlockEnabled,
+                blockPopups = p.settings.blockPopups,
+                bookmarks = p.bookmarks,
+                channels = p.channels,
+                favoriteChannelIds = p.favoriteChannelIds,
+                recentChannelIds = p.recentChannelIds,
+                activeChannelId = p.carState.currentChannel?.id,
+                primaryShowsVideoLibrary = p.primaryShowsVideoLibrary,
+                viewModel = viewModel,
+                onSelectMode = p.onSelectMode,
+                onCycleRatio = p.onCycleRatio,
+                onSwapPanes = p.onSwapPanes,
+                onCloseSplit = p.onCloseSplit,
+                onWebViewReady = p.onWebViewReady,
+                onWebStateChanged = p.onWebStateChanged,
+                onOpenUrlInSecondary = p.onOpenUrlInSecondary,
+                onWebBack = p.onWebBack,
+                onWebForward = p.onWebForward,
+                onWebReload = p.onWebReload,
+                onToggleDesktop = p.onToggleDesktop,
+                onTapAddressBar = p.onTapAddressBar,
+                onPlayChannelInSecondary = p.onPlayChannelInSecondary,
+                onToggleFavoriteChannel = { viewModel.toggleFavoriteChannel(it) },
+                embeddedM3uLibraryContent = {
+                    VideoLibraryPanel(
+                        channels = p.channels,
+                        favoriteChannelIds = p.favoriteChannelIds,
+                        recentChannelIds = p.recentChannelIds,
+                        localVideos = p.localVideos,
+                        activeChannel = p.carState.currentChannel.takeIf { p.carState.mode == CarDisplayMode.M3U_PLAYER },
+                        isPlaying = p.carState.isPlaying,
+                        aspectMode = p.carState.aspectMode,
+                        errorMessage = p.carState.errorMessage,
+                        autoReconnectStreams = p.settings.autoReconnectStreams,
+                        immersiveFullscreen = false,
+                        viewModel = viewModel,
+                        onPickLocalVideo = onPickLocalVideo,
+                        onPickM3uFile = onPickM3uFile,
+                        onPlayChannel = { viewModel.playChannelOnCar(it) },
+                        onToggleFavorite = { viewModel.toggleFavoriteChannel(it) },
+                        onPlayLocalVideo = { viewModel.playLocalVideo(it) },
+                        onDeleteLocalVideo = { viewModel.deleteLocalVideo(it) },
+                        onEnterFullscreen = p.onEnterFullscreen
+                    )
+                }
+            )
+        }
+    }
+
+    val primaryProps = PrimaryPaneProps(
+        modifier = Modifier.fillMaxSize(),
+        activeTab = activeTab,
+        carState = carState,
+        settings = settings,
+        bookmarks = bookmarks,
+        webHistory = webHistory,
+        channels = channels,
+        favoriteChannelIds = favoriteChannelIds,
+        recentChannelIds = recentChannelIds,
+        localVideos = localVideos,
+        immersiveFullscreen = immersiveFullscreen,
+        onSelectTab = { activeTab = it },
+        onWebViewReady = { webViewRef = it },
+        onFullscreenExitHookChanged = { exitHtml5FullscreenCallback = it },
+        onEnterFullscreen = { immersiveFullscreen = true }
+    )
+
+    val secondaryProps = SecondaryPaneProps(
+        modifier = Modifier.fillMaxSize(),
+        isLandscapeSplit = false,
+        secondaryMode = secondaryMode,
+        splitRatio = splitRatio,
+        secondaryUrl = secondaryUrl,
+        secondaryTitle = secondaryTitle,
+        secondaryDesktopMode = secondaryDesktopMode,
+        secondaryCanGoBack = secondaryCanGoBack,
+        secondaryIsLoading = secondaryIsLoading,
+        secondaryErrorMessage = secondaryErrorMessage,
+        carState = carState,
+        settings = settings,
+        bookmarks = bookmarks,
+        channels = channels,
+        favoriteChannelIds = favoriteChannelIds,
+        recentChannelIds = recentChannelIds,
+        localVideos = localVideos,
+        primaryShowsVideoLibrary = activeTab == CarHubTab.VIDEO_LIBRARY,
+        onSelectMode = { viewModel.updateSecondaryPaneMode(it) },
+        onCycleRatio = { viewModel.cycleSplitPaneRatio() },
+        onSwapPanes = { splitSwapped = !splitSwapped },
+        onCloseSplit = { viewModel.updateSplitScreenEnabled(false) },
+        onWebViewReady = { secondaryWebViewRef = it },
+        onWebStateChanged = { url, title, canBack, loading, err ->
+            secondaryUrl = url
+            if (title.isNotBlank()) secondaryTitle = title
+            secondaryCanGoBack = canBack
+            secondaryIsLoading = loading
+            secondaryErrorMessage = err
+            if (!loading && err == null &&
+                (url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true))
+            ) {
+                viewModel.updateSecondaryWebUrl(url)
+            }
+        },
+        onOpenUrlInSecondary = { url, desktop, titleHint ->
+            openUrlInSecondary(url, desktop, titleHint)
+        },
+        onWebBack = {
+            if (secondaryWebViewRef?.canGoBack() == true) secondaryWebViewRef?.goBack()
+        },
+        onWebForward = {
+            if (secondaryWebViewRef?.canGoForward() == true) secondaryWebViewRef?.goForward()
+        },
+        onWebReload = { secondaryWebViewRef?.reload() },
+        onToggleDesktop = {
+            val nextDesktop = !secondaryDesktopMode
+            openUrlInSecondary(secondaryUrl, nextDesktop, secondaryTitle)
+        },
+        onTapAddressBar = { showSecondarySearchDialog = true },
+        onPlayChannelInSecondary = { ch ->
+            if (activeTab != CarHubTab.VIDEO_LIBRARY) {
+                viewModel.updateSecondaryPaneMode(SecondaryPaneMode.M3U_LIBRARY)
+            }
+            viewModel.playChannelOnCar(ch)
+        },
+        onEnterFullscreen = {
+            viewModel.updateSplitScreenEnabled(false)
+            activeTab = CarHubTab.VIDEO_LIBRARY
+            immersiveFullscreen = true
+        }
+    )
 
     CompositionLocalProvider(LocalDensity provides scaledDensity) {
         Box(
@@ -370,11 +737,15 @@ fun CarTheaterScreen(
                 if (!immersiveFullscreen && exitHtml5FullscreenCallback == null) {
                     CarSegmentedHeaderBar(
                         activeTab = activeTab,
+                        splitScreenEnabled = splitEnabled,
                         onSelectTab = { tab ->
                             activeTab = tab
                             if (tab == CarHubTab.BROWSER && carState.mode != CarDisplayMode.WEB) {
                                 viewModel.carBridge.switchToWeb()
                             }
+                        },
+                        onToggleSplitScreen = {
+                            viewModel.updateSplitScreenEnabled(!splitEnabled)
                         },
                         onOpenSearch = { showSearchDialog = true },
                         onToggleImmersive = { immersiveFullscreen = true },
@@ -408,101 +779,80 @@ fun CarTheaterScreen(
                     }
                 }
 
-                // Content Area: Keep WebView mounted (using View.GONE when hidden) so YouTube never reloads
-                Box(
+                // Content Area: Single Pane or Responsive Dual Split View (Top/Bottom on Portrait EV screens, Side-by-Side on Landscape)
+                BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
                 ) {
-                    TheaterWebBrowser(
-                        isVisible = activeTab == CarHubTab.BROWSER,
-                        initialUrl = carState.currentUrl.ifBlank { settings.homeUrl },
-                        desktopMode = carState.desktopMode,
-                        zoomPercent = carState.webZoomPercent,
-                        adBlockEnabled = settings.adBlockEnabled,
-                        autoFullscreenVideo = settings.autoFullscreenVideo,
-                        blockPopups = settings.blockPopups,
-                        viewModel = viewModel,
-                        onWebViewReady = { webViewRef = it },
-                        onFullscreenExitHookChanged = { hook ->
-                            exitHtml5FullscreenCallback = hook
-                        }
-                    )
-
-                    if (activeTab == CarHubTab.SERVICES) {
-                        ServicesHubPanel(
-                            bookmarks = bookmarks,
-                            webHistory = webHistory,
-                            channels = channels,
-                            favoriteChannelIds = favoriteChannelIds,
-                            recentChannelIds = recentChannelIds,
-                            currentWebTitle = carState.currentTitle,
-                            currentWebUrl = carState.currentUrl,
-                            localVideoCount = localVideos.size,
-                            defaultDesktopMode = settings.defaultDesktopMode,
-                            onOpenServiceUrl = { url, title, desktop ->
-                                viewModel.sendUrlToCar(url, desktop, title)
-                                activeTab = CarHubTab.BROWSER
-                            },
-                            onResumeBrowser = {
-                                if (carState.mode != CarDisplayMode.WEB) {
-                                    viewModel.carBridge.switchToWeb()
+                    val isLandscapeSplit = maxWidth > maxHeight * 1.15f
+                    if (!splitEnabled || exitHtml5FullscreenCallback != null) {
+                        primaryPaneSlot(primaryProps.copy(modifier = Modifier.fillMaxSize()))
+                    } else {
+                        val firstWeight = if (splitSwapped) splitRatio.bottomWeight else splitRatio.topWeight
+                        val secondWeight = if (splitSwapped) splitRatio.topWeight else splitRatio.bottomWeight
+                        if (isLandscapeSplit) {
+                            Row(modifier = Modifier.fillMaxSize()) {
+                                if (!splitSwapped) {
+                                    primaryPaneSlot(primaryProps.copy(modifier = Modifier.weight(firstWeight).fillMaxSize()))
+                                    Box(
+                                        modifier = Modifier
+                                            .width(2.dp)
+                                            .fillMaxSize()
+                                            .background(EvCyan.copy(alpha = 0.55f))
+                                    )
+                                    secondaryPaneSlot(
+                                        secondaryProps.copy(
+                                            modifier = Modifier.weight(secondWeight).fillMaxSize(),
+                                            isLandscapeSplit = true
+                                        )
+                                    )
+                                } else {
+                                    secondaryPaneSlot(
+                                        secondaryProps.copy(
+                                            modifier = Modifier.weight(firstWeight).fillMaxSize(),
+                                            isLandscapeSplit = true
+                                        )
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .width(2.dp)
+                                            .fillMaxSize()
+                                            .background(EvCyan.copy(alpha = 0.55f))
+                                    )
+                                    primaryPaneSlot(primaryProps.copy(modifier = Modifier.weight(secondWeight).fillMaxSize()))
                                 }
-                                activeTab = CarHubTab.BROWSER
-                            },
-                            onOpenVideoLibrary = {
-                                activeTab = CarHubTab.VIDEO_LIBRARY
-                            },
-                            onPlayQuickChannel = { ch ->
-                                viewModel.playChannelOnCar(ch)
-                                activeTab = CarHubTab.VIDEO_LIBRARY
                             }
-                        )
-                    }
-
-                    if (activeTab == CarHubTab.VIDEO_LIBRARY) {
-                        VideoLibraryPanel(
-                            channels = channels,
-                            favoriteChannelIds = favoriteChannelIds,
-                            recentChannelIds = recentChannelIds,
-                            localVideos = localVideos,
-                            activeChannel = carState.currentChannel.takeIf { carState.mode == CarDisplayMode.M3U_PLAYER },
-                            isPlaying = carState.isPlaying,
-                            aspectMode = carState.aspectMode,
-                            errorMessage = carState.errorMessage,
-                            autoReconnectStreams = settings.autoReconnectStreams,
-                            immersiveFullscreen = immersiveFullscreen,
-                            viewModel = viewModel,
-                            onPickLocalVideo = onPickLocalVideo,
-                            onPickM3uFile = onPickM3uFile,
-                            onPlayChannel = { viewModel.playChannelOnCar(it) },
-                            onToggleFavorite = { viewModel.toggleFavoriteChannel(it) },
-                            onPlayLocalVideo = { viewModel.playLocalVideo(it) },
-                            onDeleteLocalVideo = { viewModel.deleteLocalVideo(it) },
-                            onEnterFullscreen = { immersiveFullscreen = true }
-                        )
-                    }
-                    if (activeTab == CarHubTab.BROWSER && !carState.errorMessage.isNullOrBlank()) {
-                        Surface(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(14.dp),
-                            color = MaterialTheme.colorScheme.error.copy(alpha = 0.92f),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Text(
-                                    text = carState.errorMessage.orEmpty(),
-                                    modifier = Modifier.weight(1f, fill = false),
-                                    color = Color.White,
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                                TextButton(onClick = { viewModel.carBridge.webReload() }) {
-                                    Text("ลองใหม่", color = Color.White, fontWeight = FontWeight.Bold)
+                        } else {
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                if (!splitSwapped) {
+                                    primaryPaneSlot(primaryProps.copy(modifier = Modifier.weight(firstWeight).fillMaxWidth()))
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(2.dp)
+                                            .background(EvCyan.copy(alpha = 0.55f))
+                                    )
+                                    secondaryPaneSlot(
+                                        secondaryProps.copy(
+                                            modifier = Modifier.weight(secondWeight).fillMaxWidth(),
+                                            isLandscapeSplit = false
+                                        )
+                                    )
+                                } else {
+                                    secondaryPaneSlot(
+                                        secondaryProps.copy(
+                                            modifier = Modifier.weight(firstWeight).fillMaxWidth(),
+                                            isLandscapeSplit = false
+                                        )
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(2.dp)
+                                            .background(EvCyan.copy(alpha = 0.55f))
+                                    )
+                                    primaryPaneSlot(primaryProps.copy(modifier = Modifier.weight(secondWeight).fillMaxWidth()))
                                 }
                             }
                         }
@@ -601,7 +951,9 @@ fun CarTheaterScreen(
 @Composable
 private fun CarSegmentedHeaderBar(
     activeTab: CarHubTab,
+    splitScreenEnabled: Boolean,
     onSelectTab: (CarHubTab) -> Unit,
+    onToggleSplitScreen: () -> Unit,
     onOpenSearch: () -> Unit,
     onToggleImmersive: () -> Unit,
     onOpenSettings: () -> Unit
@@ -654,23 +1006,50 @@ private fun CarSegmentedHeaderBar(
             shape = RoundedCornerShape(20.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onOpenSearch, modifier = Modifier.size(38.dp)) {
+                Box(
+                    modifier = Modifier
+                        .padding(start = 3.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (splitScreenEnabled) EvCyan.copy(alpha = 0.22f) else Color.Transparent)
+                        .clickable(onClick = onToggleSplitScreen)
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.Splitscreen,
+                            contentDescription = "แบ่ง 2 จอ",
+                            tint = if (splitScreenEnabled) EvCyan else Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "2 จอ",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (splitScreenEnabled) EvCyan else Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                IconButton(onClick = onOpenSearch, modifier = Modifier.size(36.dp)) {
                     Icon(
                         Icons.Rounded.Search,
                         contentDescription = "ค้นหา",
                         tint = Color.White,
-                        modifier = Modifier.size(19.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
-                IconButton(onClick = onToggleImmersive, modifier = Modifier.size(38.dp)) {
+                IconButton(onClick = onToggleImmersive, modifier = Modifier.size(36.dp)) {
                     Icon(
                         Icons.Rounded.Fullscreen,
                         contentDescription = "เต็มจอ",
                         tint = EvCyan,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(19.dp)
                     )
                 }
-                IconButton(onClick = onOpenSettings, modifier = Modifier.size(38.dp)) {
+                IconButton(onClick = onOpenSettings, modifier = Modifier.size(36.dp)) {
                     Icon(
                         Icons.Rounded.Settings,
                         contentDescription = "ตั้งค่า",
@@ -1428,6 +1807,7 @@ private fun VideoLibraryPanel(
 @Composable
 private fun QuickSearchOrUrlDialog(
     initialText: String,
+    title: String = "ค้นหา YouTube หรือเปิดเว็บไซต์",
     onDismiss: () -> Unit,
     onSubmit: (String) -> Unit
 ) {
@@ -1435,7 +1815,7 @@ private fun QuickSearchOrUrlDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("ค้นหา YouTube หรือเปิดเว็บไซต์") },
+        title = { Text(title) },
         text = {
             OutlinedTextField(
                 value = input,

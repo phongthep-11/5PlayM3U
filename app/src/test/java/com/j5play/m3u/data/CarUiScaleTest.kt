@@ -20,4 +20,24 @@ class CarUiScaleTest {
         assertEquals(VideoAspectMode.FILL, VideoAspectMode.ZOOM.next())
         assertEquals(VideoAspectMode.FIT, VideoAspectMode.FILL.next())
     }
+
+    @Test
+    fun splitPaneRatioCyclesCleanlyAndSumsToOne() {
+        assertEquals(SplitPaneRatio.BALANCED, SplitPaneRatio.COMPACT_TOP.next())
+        assertEquals(SplitPaneRatio.LARGE_TOP, SplitPaneRatio.BALANCED.next())
+        assertEquals(SplitPaneRatio.COMPACT_TOP, SplitPaneRatio.LARGE_TOP.next())
+
+        SplitPaneRatio.entries.forEach { ratio ->
+            assertEquals(1.0f, ratio.topWeight + ratio.bottomWeight, 0.001f)
+            assertTrue(ratio.topWeight > 0.3f && ratio.bottomWeight > 0.3f)
+        }
+    }
+
+    @Test
+    fun defaultAppSettingsHaveSafeSplitViewDefaults() {
+        val defaults = AppSettings()
+        assertEquals(SplitPaneRatio.COMPACT_TOP, defaults.splitPaneRatio)
+        assertEquals(SecondaryPaneMode.WEB2, defaults.secondaryPaneMode)
+        assertEquals("https://www.google.com/maps", defaults.secondaryWebUrl)
+    }
 }

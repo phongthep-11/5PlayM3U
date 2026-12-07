@@ -66,6 +66,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Splitscreen
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Sync
@@ -123,6 +124,7 @@ import com.j5play.m3u.data.CarUiScale
 import com.j5play.m3u.data.LocalVideoItem
 import com.j5play.m3u.data.M3uChannel
 import com.j5play.m3u.data.M3uPlaylistSource
+import com.j5play.m3u.data.SplitPaneRatio
 import com.j5play.m3u.data.WebHistoryItem
 import com.j5play.m3u.ui.components.ChannelLogoAvatar
 import com.j5play.m3u.ui.components.GlassCard
@@ -380,6 +382,7 @@ fun J5AppScreen(
 
                     AppTab.REMOTE -> CarRemoteTab(
                         carState = carState,
+                        splitScreenEnabled = settings.splitScreenEnabled,
                         onOpenTheater = {
                             val target = if (carState.mode == CarDisplayMode.M3U_PLAYER) {
                                 CarHubTab.VIDEO_LIBRARY
@@ -387,6 +390,9 @@ fun J5AppScreen(
                                 CarHubTab.BROWSER
                             }
                             onEnterTheaterMode(target)
+                        },
+                        onToggleSplitScreen = {
+                            viewModel.updateSplitScreenEnabled(!settings.splitScreenEnabled)
                         },
                         onSwitchWeb = { viewModel.carBridge.switchToWeb() },
                         onSwitchM3u = { viewModel.carBridge.switchToM3uOrFirst() },
@@ -416,6 +422,8 @@ fun J5AppScreen(
                         onInstallReady = { viewModel.installUpdateFile(it) },
                         onSaveHomeUrl = { viewModel.updateHomeUrl(it) },
                         onCarUiScaleChanged = { viewModel.updateCarUiScale(it) },
+                        onSplitScreenChanged = { viewModel.updateSplitScreenEnabled(it) },
+                        onSplitRatioChanged = { viewModel.updateSplitPaneRatio(it) },
                         onZoomChanged = { viewModel.updateDefaultZoom(it) },
                         onDesktopChanged = { viewModel.updateDefaultDesktopMode(it) },
                         onBlockPopupsChanged = { viewModel.updateBlockPopups(it) },
@@ -1316,7 +1324,9 @@ private fun ImportActionTile(
 @Composable
 private fun CarRemoteTab(
     carState: CarRuntimeState,
+    splitScreenEnabled: Boolean,
     onOpenTheater: () -> Unit,
+    onToggleSplitScreen: () -> Unit,
     onSwitchWeb: () -> Unit,
     onSwitchM3u: () -> Unit,
     onBack: () -> Unit,
@@ -1422,14 +1432,39 @@ private fun CarRemoteTab(
                 }
 
                 Spacer(Modifier.height(16.dp))
-                OutlinedButton(
-                    onClick = onOpenTheater,
-                    shape = RoundedCornerShape(14.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, EvBorderHighlight)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Rounded.Fullscreen, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("เปิดหน้าจอ Car Browser")
+                    OutlinedButton(
+                        onClick = onOpenTheater,
+                        shape = RoundedCornerShape(14.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, EvBorderHighlight)
+                    ) {
+                        Icon(Icons.Rounded.Fullscreen, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("เปิด Car Browser")
+                    }
+                    OutlinedButton(
+                        onClick = onToggleSplitScreen,
+                        shape = RoundedCornerShape(14.dp),
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            if (splitScreenEnabled) EvCyan else EvBorderHighlight
+                        )
+                    ) {
+                        Icon(
+                            Icons.Rounded.Splitscreen,
+                            contentDescription = null,
+                            tint = if (splitScreenEnabled) EvCyan else EvTextPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (splitScreenEnabled) "2 จอ: เปิด" else "แบ่ง 2 จอ",
+                            color = if (splitScreenEnabled) EvCyan else EvTextPrimary
+                        )
+                    }
                 }
             }
         }
@@ -1569,6 +1604,8 @@ private fun SettingsTab(
     onInstallReady: (java.io.File) -> Unit,
     onSaveHomeUrl: (String) -> Unit,
     onCarUiScaleChanged: (CarUiScale) -> Unit,
+    onSplitScreenChanged: (Boolean) -> Unit,
+    onSplitRatioChanged: (SplitPaneRatio) -> Unit,
     onZoomChanged: (Int) -> Unit,
     onDesktopChanged: (Boolean) -> Unit,
     onBlockPopupsChanged: (Boolean) -> Unit,
@@ -1702,6 +1739,53 @@ private fun SettingsTab(
                 onValueChangeFinished = { onZoomChanged(zoomSlider) },
                 valueRange = 75f..200f
             )
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconWell(icon = Icons.Rounded.Splitscreen, tint = EvEmerald, size = 34.dp, iconSize = 18.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            text = "โหมดแบ่ง 2 จอบน–ล่าง (Split View)",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = EvTextPrimary
+                        )
+                        Text(
+                            text = "เหมาะสำหรับจอแนวตั้ง: บนดู YouTube ล่างเปิด Maps/เว็บ/M3U",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = EvTextSecondary
+                        )
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                Switch(
+                    checked = settings.splitScreenEnabled,
+                    onCheckedChange = onSplitScreenChanged
+                )
+            }
+            AnimatedVisibility(visible = settings.splitScreenEnabled) {
+                Column(modifier = Modifier.padding(top = 12.dp)) {
+                    Text(
+                        text = "สัดส่วนหน้าจอ บน : ล่าง",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = EvTextSecondary
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    SegmentedPillRow(
+                        items = SplitPaneRatio.entries,
+                        selectedItem = settings.splitPaneRatio,
+                        labelProvider = { it.label },
+                        onSelect = onSplitRatioChanged
+                    )
+                }
+            }
         }
 
         // 3. Grouped Browser Preferences (Apple Settings style)
