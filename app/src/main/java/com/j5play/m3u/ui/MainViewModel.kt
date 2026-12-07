@@ -195,6 +195,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         notify("ลบ Bookmark แล้ว")
     }
 
+    fun recordCarWebHistory(title: String, url: String, desktopMode: Boolean) {
+        repository.recordWebHistory(title = title, url = url, desktopMode = desktopMode)
+    }
+
     fun deleteHistoryItem(id: String) {
         repository.deleteHistoryItem(id)
     }

@@ -21,6 +21,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -45,7 +46,6 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AspectRatio
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.FileOpen
@@ -132,9 +132,10 @@ import com.j5play.m3u.ui.theme.EvSurfaceHigh
 import com.j5play.m3u.ui.theme.EvTextSecondary
 import com.j5play.m3u.web.WebAdBlocker
 import java.io.ByteArrayInputStream
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.delay
 
-private enum class CarHubTab(val title: String) {
+enum class CarHubTab(val title: String) {
     SERVICES("Services"),
     VIDEO_LIBRARY("Video Library"),
     BROWSER("Browser")
@@ -221,13 +222,15 @@ private val featuredServiceTiles = listOf(
 /**
  * Car Browser & Video Library UI modeled after JN-PLAY Car Browser:
  * - 3-tab top pill bar: Services | Video Library | Browser + Search & Immersive Fullscreen buttons
- * - Persistent WebView with Widevine L3 protected-media permission & third-party cookie persistence
+ * - Persistent WebView with proper View.GONE hiding, audio isolation when M3U plays,
+ *   Widevine L3 protected-media permission, cookie persistence, and lifecycle pause on ON_STOP
+ * - Responsive Video Library (landscape split-pane on car display, stacked on portrait phone)
  * - Car UI Scale (Standard / Large / Extra Large)
- * - Safety parked reminder on startup
  */
 @Composable
 fun CarTheaterScreen(
     viewModel: MainViewModel,
+    initialTab: CarHubTab = CarHubTab.SERVICES,
     onPickM3uFile: () -> Unit = {},
     onPickLocalVideo: () -> Unit = {},
     onOpenSettingsUi: () -> Unit
@@ -239,7 +242,7 @@ fun CarTheaterScreen(
     val channels by viewModel.channels.collectAsState()
     val localVideos by viewModel.localVideos.collectAsState()
 
-    var activeTab by remember { mutableStateOf(CarHubTab.SERVICES) }
+    var activeTab by remember(initialTab) { mutableStateOf(initialTab) }
     var immersiveFullscreen by remember { mutableStateOf(false) }
     var showSearchDialog by remember { mutableStateOf(false) }
     var showSafetyBanner by remember { mutableStateOf(true) }
@@ -260,6 +263,24 @@ fun CarTheaterScreen(
                 is CarCommand.PlayChannel -> activeTab = CarHubTab.VIDEO_LIBRARY
                 else -> Unit
             }
+        }
+    }
+
+    // Pause WebView HTML5 media cleanly when switching to M3U/Local Video Library so audio never overlaps
+    val isM3uVideoActive = activeTab == CarHubTab.VIDEO_LIBRARY &&
+        carState.mode == CarDisplayMode.M3U_PLAYER &&
+        carState.currentChannel != null
+
+    LaunchedEffect(isM3uVideoActive, activeTab, webViewRef) {
+        val wv = webViewRef ?: return@LaunchedEffect
+        if (isM3uVideoActive) {
+            wv.evaluateJavascript(
+                "(function(){ document.querySelectorAll('video,audio').forEach(function(m){ try{ m.pause(); }catch(e){} }); })();",
+                null
+            )
+            wv.onPause()
+        } else if (activeTab == CarHubTab.BROWSER) {
+            wv.onResume()
         }
     }
 
@@ -363,34 +384,27 @@ fun CarTheaterScreen(
                     }
                 }
 
-                // Content Area: Keep WebView mounted underneath so active YouTube session never reloads!
+                // Content Area: Keep WebView mounted (using View.GONE when hidden) so YouTube never reloads
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
                 ) {
-                    // Persistent Browser Layer
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .alpha(if (activeTab == CarHubTab.BROWSER) 1f else 0f)
-                    ) {
-                        TheaterWebBrowser(
-                            initialUrl = carState.currentUrl.ifBlank { settings.homeUrl },
-                            desktopMode = carState.desktopMode,
-                            zoomPercent = carState.webZoomPercent,
-                            adBlockEnabled = settings.adBlockEnabled,
-                            autoFullscreenVideo = settings.autoFullscreenVideo,
-                            blockPopups = settings.blockPopups,
-                            viewModel = viewModel,
-                            onWebViewReady = { webViewRef = it },
-                            onFullscreenExitHookChanged = { hook ->
-                                exitHtml5FullscreenCallback = hook
-                            }
-                        )
-                    }
+                    TheaterWebBrowser(
+                        isVisible = activeTab == CarHubTab.BROWSER,
+                        initialUrl = carState.currentUrl.ifBlank { settings.homeUrl },
+                        desktopMode = carState.desktopMode,
+                        zoomPercent = carState.webZoomPercent,
+                        adBlockEnabled = settings.adBlockEnabled,
+                        autoFullscreenVideo = settings.autoFullscreenVideo,
+                        blockPopups = settings.blockPopups,
+                        viewModel = viewModel,
+                        onWebViewReady = { webViewRef = it },
+                        onFullscreenExitHookChanged = { hook ->
+                            exitHtml5FullscreenCallback = hook
+                        }
+                    )
 
-                    // Services Hub Layer
                     if (activeTab == CarHubTab.SERVICES) {
                         ServicesHubPanel(
                             bookmarks = bookmarks,
@@ -405,6 +419,9 @@ fun CarTheaterScreen(
                                 activeTab = CarHubTab.BROWSER
                             },
                             onResumeBrowser = {
+                                if (carState.mode != CarDisplayMode.WEB) {
+                                    viewModel.carBridge.switchToWeb()
+                                }
                                 activeTab = CarHubTab.BROWSER
                             },
                             onOpenVideoLibrary = {
@@ -413,7 +430,6 @@ fun CarTheaterScreen(
                         )
                     }
 
-                    // Video Library & M3U Player Layer
                     if (activeTab == CarHubTab.VIDEO_LIBRARY) {
                         VideoLibraryPanel(
                             channels = channels,
@@ -421,6 +437,7 @@ fun CarTheaterScreen(
                             activeChannel = carState.currentChannel.takeIf { carState.mode == CarDisplayMode.M3U_PLAYER },
                             isPlaying = carState.isPlaying,
                             aspectMode = carState.aspectMode,
+                            errorMessage = carState.errorMessage,
                             immersiveFullscreen = immersiveFullscreen,
                             viewModel = viewModel,
                             onPickLocalVideo = onPickLocalVideo,
@@ -440,7 +457,7 @@ fun CarTheaterScreen(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(10.dp)
-                        .alpha(0.68f),
+                        .alpha(0.72f),
                     color = EvBgDeep,
                     shape = RoundedCornerShape(20.dp)
                 ) {
@@ -498,6 +515,7 @@ fun CarTheaterScreen(
                     ) {
                         Text(
                             text = "เพื่อความปลอดภัย: กรุณารับชมวิดีโอเฉพาะขณะจอดรถอย่างปลอดภัย (เกียร์ P) เท่านั้น",
+                            modifier = Modifier.weight(1f, fill = false),
                             style = MaterialTheme.typography.bodySmall,
                             color = EvAmber
                         )
@@ -531,7 +549,6 @@ private fun CarSegmentedHeaderBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // 3-Tab Segmented Pill Container matching JN-PLAY Car Browser
         Surface(
             modifier = Modifier.weight(1f),
             color = Color(0xFF171F2E),
@@ -567,7 +584,6 @@ private fun CarSegmentedHeaderBar(
             }
         }
 
-        // Right-side Quick Icons: Search, Fullscreen, Settings
         Surface(
             color = Color(0xFF171F2E),
             shape = RoundedCornerShape(20.dp)
@@ -792,7 +808,6 @@ private fun ServicesHubPanel(
             }
         }
 
-        // Full-width "Video Library / M3U Playlists" Banner Card matching shot_1.jpg
         item(span = { GridItemSpan(maxLineSpan) }) {
             Card(
                 modifier = Modifier
@@ -836,7 +851,6 @@ private fun ServicesHubPanel(
             }
         }
 
-        // Full-width "Resume Browser" Card
         if (currentWebUrl.isNotBlank()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Card(
@@ -886,7 +900,6 @@ private fun ServicesHubPanel(
             }
         }
 
-        // Quick Recent History Chips
         if (webHistory.isNotEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Row(
@@ -921,6 +934,7 @@ private fun VideoLibraryPanel(
     activeChannel: M3uChannel?,
     isPlaying: Boolean,
     aspectMode: VideoAspectMode,
+    errorMessage: String?,
     immersiveFullscreen: Boolean,
     viewModel: MainViewModel,
     onPickLocalVideo: () -> Unit,
@@ -937,205 +951,220 @@ private fun VideoLibraryPanel(
         TheaterM3uPlayer(
             channel = activeChannel,
             aspectMode = aspectMode,
+            errorMessage = errorMessage,
             viewModel = viewModel
         )
         return
     }
 
-    Row(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFF070B12))
     ) {
-        // Left / Main Video Player Pane when a channel or local video is selected
-        if (activeChannel != null) {
-            Column(
-                modifier = Modifier
-                    .weight(1.35f)
-                    .fillMaxSize()
-                    .background(Color.Black)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                ) {
-                    TheaterM3uPlayer(
-                        channel = activeChannel,
-                        aspectMode = aspectMode,
-                        viewModel = viewModel
-                    )
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(EvSurface)
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = activeChannel.name,
-                        modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = EvCyan,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    IconButton(onClick = { viewModel.carBridge.playPreviousChannel() }, modifier = Modifier.size(34.dp)) {
-                        Icon(Icons.Rounded.SkipPrevious, contentDescription = "ก่อนหน้า")
+        val isWideCarLayout = maxWidth >= 600.dp
+
+        val playerSection: @Composable (Modifier) -> Unit = { mod ->
+            if (activeChannel != null) {
+                Column(modifier = mod.background(Color.Black)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                    ) {
+                        TheaterM3uPlayer(
+                            channel = activeChannel,
+                            aspectMode = aspectMode,
+                            errorMessage = errorMessage,
+                            viewModel = viewModel
+                        )
                     }
-                    IconButton(onClick = { viewModel.carBridge.togglePlayPause() }, modifier = Modifier.size(34.dp)) {
-                        Icon(if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, contentDescription = "เล่น/หยุด")
-                    }
-                    IconButton(onClick = { viewModel.carBridge.playNextChannel() }, modifier = Modifier.size(34.dp)) {
-                        Icon(Icons.Rounded.SkipNext, contentDescription = "ถัดไป")
-                    }
-                    IconButton(onClick = { viewModel.carBridge.cycleAspectMode() }, modifier = Modifier.size(34.dp)) {
-                        Icon(Icons.Rounded.AspectRatio, contentDescription = "สัดส่วนภาพ")
-                    }
-                    IconButton(onClick = onEnterFullscreen, modifier = Modifier.size(34.dp)) {
-                        Icon(Icons.Rounded.Fullscreen, contentDescription = "เต็มจอ", tint = EvCyan)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(EvSurface)
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = activeChannel.name,
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = EvCyan,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        IconButton(onClick = { viewModel.carBridge.playPreviousChannel() }, modifier = Modifier.size(34.dp)) {
+                            Icon(Icons.Rounded.SkipPrevious, contentDescription = "ก่อนหน้า")
+                        }
+                        IconButton(onClick = { viewModel.carBridge.togglePlayPause() }, modifier = Modifier.size(34.dp)) {
+                            Icon(if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, contentDescription = "เล่น/หยุด")
+                        }
+                        IconButton(onClick = { viewModel.carBridge.playNextChannel() }, modifier = Modifier.size(34.dp)) {
+                            Icon(Icons.Rounded.SkipNext, contentDescription = "ถัดไป")
+                        }
+                        IconButton(onClick = { viewModel.carBridge.cycleAspectMode() }, modifier = Modifier.size(34.dp)) {
+                            Icon(Icons.Rounded.AspectRatio, contentDescription = "สัดส่วนภาพ")
+                        }
+                        IconButton(onClick = onEnterFullscreen, modifier = Modifier.size(34.dp)) {
+                            Icon(Icons.Rounded.Fullscreen, contentDescription = "เต็มจอ", tint = EvCyan)
+                        }
                     }
                 }
             }
         }
 
-        // Right / List Selector Pane
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxSize()
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+        val listSection: @Composable (Modifier) -> Unit = { mod ->
+            Column(
+                modifier = mod.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                FilterChip(
-                    selected = !showLocalOnly,
-                    onClick = { showLocalOnly = false },
-                    label = { Text("ช่อง M3U (${channels.size})") }
-                )
-                FilterChip(
-                    selected = showLocalOnly,
-                    onClick = { showLocalOnly = true },
-                    label = { Text("วิดีโอในเครื่อง (${localVideos.size})") }
-                )
-                Spacer(Modifier.weight(1f))
-                FilledTonalButton(
-                    onClick = if (showLocalOnly) onPickLocalVideo else onPickM3uFile,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        if (showLocalOnly) Icons.Rounded.VideoFile else Icons.Rounded.FileOpen,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
+                    FilterChip(
+                        selected = !showLocalOnly,
+                        onClick = { showLocalOnly = false },
+                        label = { Text("ช่อง M3U (${channels.size})") }
                     )
-                    Spacer(Modifier.width(4.dp))
-                    Text(if (showLocalOnly) "+ วิดีโอ" else "+ .m3u")
+                    FilterChip(
+                        selected = showLocalOnly,
+                        onClick = { showLocalOnly = true },
+                        label = { Text("วิดีโอในเครื่อง (${localVideos.size})") }
+                    )
+                    FilledTonalButton(
+                        onClick = if (showLocalOnly) onPickLocalVideo else onPickM3uFile,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Icon(
+                            if (showLocalOnly) Icons.Rounded.VideoFile else Icons.Rounded.FileOpen,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(if (showLocalOnly) "+ วิดีโอ" else "+ .m3u")
+                    }
                 }
-            }
 
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("ค้นหาในคลัง...") },
-                singleLine = true
-            )
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("ค้นหาในคลัง...") },
+                    singleLine = true
+                )
 
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                if (showLocalOnly) {
-                    if (localVideos.isEmpty()) {
-                        item {
-                            Text(
-                                text = "ยังไม่มีวิดีโอที่นำเข้า กด '+ วิดีโอ' เพื่อเลือกไฟล์ MP4/MKV จากในเครื่อง",
-                                modifier = Modifier.padding(12.dp),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = EvTextSecondary
-                            )
-                        }
-                    } else {
-                        val filteredVideos = localVideos.filter {
-                            searchQuery.isBlank() || it.title.contains(searchQuery, ignoreCase = true)
-                        }
-                        items(filteredVideos, key = { "lv-${it.id}" }) { vid ->
-                            Card(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onPlayLocalVideo(vid) },
-                                colors = CardDefaults.cardColors(containerColor = EvSurface),
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (showLocalOnly) {
+                        if (localVideos.isEmpty()) {
+                            item {
+                                Text(
+                                    text = "ยังไม่มีวิดีโอที่นำเข้า กด '+ วิดีโอ' เพื่อเลือกไฟล์ MP4/MKV จากในเครื่อง",
+                                    modifier = Modifier.padding(12.dp),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = EvTextSecondary
+                                )
+                            }
+                        } else {
+                            val filteredVideos = localVideos.filter {
+                                searchQuery.isBlank() || it.title.contains(searchQuery, ignoreCase = true)
+                            }
+                            items(filteredVideos, key = { "lv-${it.id}" }) { vid ->
+                                Card(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onPlayLocalVideo(vid) },
+                                    colors = CardDefaults.cardColors(containerColor = EvSurface),
+                                    shape = RoundedCornerShape(12.dp)
                                 ) {
-                                    Icon(Icons.Rounded.VideoFile, contentDescription = null, tint = EvCyan)
-                                    Spacer(Modifier.width(10.dp))
-                                    Text(
-                                        text = vid.title,
-                                        modifier = Modifier.weight(1f),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = Color.White,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    IconButton(
-                                        onClick = { onDeleteLocalVideo(vid.id) },
-                                        modifier = Modifier.size(30.dp)
+                                    Row(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Icon(Icons.Rounded.Delete, contentDescription = "ลบ", tint = EvTextSecondary)
+                                        Icon(Icons.Rounded.VideoFile, contentDescription = null, tint = EvCyan)
+                                        Spacer(Modifier.width(10.dp))
+                                        Text(
+                                            text = vid.title,
+                                            modifier = Modifier.weight(1f),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        IconButton(
+                                            onClick = { onDeleteLocalVideo(vid.id) },
+                                            modifier = Modifier.size(30.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Delete, contentDescription = "ลบ", tint = EvTextSecondary)
+                                        }
                                     }
                                 }
                             }
                         }
-                    }
-                } else {
-                    val filteredChannels = channels.filter {
-                        searchQuery.isBlank() ||
-                            it.name.contains(searchQuery, ignoreCase = true) ||
-                            it.group.contains(searchQuery, ignoreCase = true)
-                    }
-                    items(filteredChannels, key = { "ch-${it.id}" }) { ch ->
-                        val isSelected = activeChannel?.id == ch.id
-                        Card(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onPlayChannel(ch) },
-                            colors = CardDefaults.cardColors(
-                                containerColor = if (isSelected) EvSurfaceHigh else EvSurface
-                            ),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-                                Text(
-                                    text = ch.name,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (isSelected) EvCyan else Color.White,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = ch.group,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = EvTextSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                    } else {
+                        val filteredChannels = channels.filter {
+                            searchQuery.isBlank() ||
+                                it.name.contains(searchQuery, ignoreCase = true) ||
+                                it.group.contains(searchQuery, ignoreCase = true)
+                        }
+                        items(filteredChannels, key = { "ch-${it.id}" }) { ch ->
+                            val isSelected = activeChannel?.id == ch.id
+                            Card(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onPlayChannel(ch) },
+                                colors = CardDefaults.cardColors(
+                                    containerColor = if (isSelected) EvSurfaceHigh else EvSurface
+                                ),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                                    Text(
+                                        text = ch.name,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (isSelected) EvCyan else Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = ch.group,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = EvTextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }
                 }
+            }
+        }
+
+        if (isWideCarLayout) {
+            Row(modifier = Modifier.fillMaxSize()) {
+                if (activeChannel != null) {
+                    playerSection(Modifier.weight(1.35f).fillMaxSize())
+                }
+                listSection(Modifier.weight(1f).fillMaxSize())
+            }
+        } else {
+            Column(modifier = Modifier.fillMaxSize()) {
+                if (activeChannel != null) {
+                    playerSection(Modifier.fillMaxWidth().height(240.dp))
+                }
+                listSection(Modifier.fillMaxWidth().weight(1f))
             }
         }
     }
@@ -1179,6 +1208,7 @@ private fun QuickSearchOrUrlDialog(
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun TheaterWebBrowser(
+    isVisible: Boolean,
     initialUrl: String,
     desktopMode: Boolean,
     zoomPercent: Int,
@@ -1190,7 +1220,43 @@ private fun TheaterWebBrowser(
     onFullscreenExitHookChanged: ((() -> Unit)?) -> Unit
 ) {
     val carBridge = viewModel.carBridge
+    val lifecycleOwner = LocalLifecycleOwner.current
     var webViewInstance by remember { mutableStateOf<WebView?>(null) }
+
+    // Atomic flags so WebViewClient callbacks always read live settings even across threads
+    val adBlockFlag = remember { AtomicBoolean(adBlockEnabled) }
+    val autoFsFlag = remember { AtomicBoolean(autoFullscreenVideo) }
+    val blockPopupsFlag = remember { AtomicBoolean(blockPopups) }
+
+    LaunchedEffect(adBlockEnabled, autoFullscreenVideo, blockPopups) {
+        adBlockFlag.set(adBlockEnabled)
+        autoFsFlag.set(autoFullscreenVideo)
+        blockPopupsFlag.set(blockPopups)
+    }
+
+    // Pause WebView cleanly when Android Auto closes/stops the activity (e.g. shifting out of Park)
+    DisposableEffect(lifecycleOwner, webViewInstance, isVisible) {
+        val observer = LifecycleEventObserver { _, event ->
+            val wv = webViewInstance ?: return@LifecycleEventObserver
+            when (event) {
+                Lifecycle.Event.ON_STOP -> {
+                    wv.evaluateJavascript(
+                        "(function(){ document.querySelectorAll('video,audio').forEach(function(m){ try{ m.pause(); }catch(e){} }); })();",
+                        null
+                    )
+                    wv.onPause()
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    if (isVisible) wv.onResume()
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
 
     LaunchedEffect(webViewInstance) {
         val wv = webViewInstance ?: return@LaunchedEffect
@@ -1215,6 +1281,9 @@ private fun TheaterWebBrowser(
                     wv.settings.textZoom = cmd.zoomPercent.coerceIn(75, 200)
                 }
                 is CarCommand.UpdateWebPreferences -> {
+                    adBlockFlag.set(cmd.adBlockEnabled)
+                    autoFsFlag.set(cmd.autoFullscreenVideo)
+                    blockPopupsFlag.set(cmd.blockPopups)
                     wv.settings.javaScriptCanOpenWindowsAutomatically = !cmd.blockPopups
                     wv.settings.setSupportMultipleWindows(!cmd.blockPopups)
                     wv.evaluateJavascript(
@@ -1232,6 +1301,7 @@ private fun TheaterWebBrowser(
         factory = { ctx ->
             val rootContainer = FrameLayout(ctx).apply {
                 setBackgroundColor(android.graphics.Color.BLACK)
+                visibility = if (isVisible) View.VISIBLE else View.GONE
                 layoutParams = ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT
@@ -1267,8 +1337,8 @@ private fun TheaterWebBrowser(
                     displayZoomControls = false
                     allowFileAccess = false
                     textZoom = zoomPercent.coerceIn(75, 200)
-                    javaScriptCanOpenWindowsAutomatically = !blockPopups
-                    setSupportMultipleWindows(!blockPopups)
+                    javaScriptCanOpenWindowsAutomatically = !blockPopupsFlag.get()
+                    setSupportMultipleWindows(!blockPopupsFlag.get())
                     userAgentString = if (desktopMode) DESKTOP_UA else MOBILE_UA
                 }
 
@@ -1295,7 +1365,7 @@ private fun TheaterWebBrowser(
                         view: WebView?,
                         request: WebResourceRequest?
                     ): WebResourceResponse? {
-                        if (adBlockEnabled && request != null &&
+                        if (adBlockFlag.get() && request != null &&
                             WebAdBlocker.shouldBlock(request.url?.toString(), request.isForMainFrame)
                         ) {
                             carBridge.recordBlockedAd()
@@ -1320,12 +1390,17 @@ private fun TheaterWebBrowser(
                         val finalUrl = url ?: initialUrl
                         val title = view?.title?.takeIf { it.isNotBlank() } ?: finalUrl
                         view?.evaluateJavascript(
-                            WebAdBlocker.installVideoFullscreenHelperJs(autoFullscreenVideo),
+                            WebAdBlocker.installVideoFullscreenHelperJs(autoFsFlag.get()),
                             null
                         )
-                        if (adBlockEnabled) {
+                        if (adBlockFlag.get()) {
                             view?.evaluateJavascript(WebAdBlocker.cosmeticAdCleanJs(), null)
                         }
+                        viewModel.recordCarWebHistory(
+                            title = title,
+                            url = finalUrl,
+                            desktopMode = carBridge.state.value.desktopMode
+                        )
                         carBridge.updateRuntimeState {
                             it.copy(
                                 currentUrl = finalUrl,
@@ -1340,6 +1415,11 @@ private fun TheaterWebBrowser(
                         super.doUpdateVisitedHistory(view, url, isReload)
                         val current = url ?: return
                         val title = view?.title?.takeIf { it.isNotBlank() } ?: current
+                        viewModel.recordCarWebHistory(
+                            title = title,
+                            url = current,
+                            desktopMode = carBridge.state.value.desktopMode
+                        )
                         carBridge.updateRuntimeState {
                             it.copy(
                                 currentUrl = current,
@@ -1367,7 +1447,6 @@ private fun TheaterWebBrowser(
                 webChromeClient = object : WebChromeClient() {
                     override fun onPermissionRequest(request: PermissionRequest?) {
                         val req = request ?: return
-                        // Grant HTML5 Encrypted Media Extensions (Widevine L3) so EME web players work
                         val protectedMedia = req.resources.filter {
                             it == PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID
                         }
@@ -1415,6 +1494,13 @@ private fun TheaterWebBrowser(
             onWebViewReady(wv)
             rootContainer
         },
+        update = { root ->
+            // Truly hide WebView with View.GONE when inactive so it never steals touch/focus
+            val desired = if (isVisible) View.VISIBLE else View.GONE
+            if (root.visibility != desired) {
+                root.visibility = desired
+            }
+        },
         onRelease = { root ->
             onFullscreenExitHookChanged(null)
             webViewInstance?.apply {
@@ -1433,6 +1519,7 @@ private fun TheaterWebBrowser(
 private fun TheaterM3uPlayer(
     channel: M3uChannel,
     aspectMode: VideoAspectMode,
+    errorMessage: String?,
     viewModel: MainViewModel
 ) {
     val context = LocalContext.current
@@ -1440,7 +1527,7 @@ private fun TheaterM3uPlayer(
     val carBridge = viewModel.carBridge
     var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
 
-    val exoPlayer = remember(channel.id) {
+    val exoPlayer = remember(channel.id, channel.url) {
         val isLocalContentUri = channel.url.startsWith("content://", ignoreCase = true) ||
             channel.url.startsWith("file://", ignoreCase = true)
 
@@ -1504,6 +1591,7 @@ private fun TheaterM3uPlayer(
                     if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
                 }
                 CarCommand.WebReload -> {
+                    carBridge.updateRuntimeState { it.copy(errorMessage = null, isLoading = true) }
                     exoPlayer.seekToDefaultPosition()
                     exoPlayer.prepare()
                     exoPlayer.playWhenReady = true
@@ -1516,10 +1604,6 @@ private fun TheaterM3uPlayer(
         }
     }
 
-    LaunchedEffect(aspectMode, playerViewRef) {
-        playerViewRef?.resizeMode = aspectMode.toResizeMode()
-    }
-
     DisposableEffect(lifecycleOwner, exoPlayer) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
@@ -1529,22 +1613,63 @@ private fun TheaterM3uPlayer(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            playerViewRef?.player = null
+            if (playerViewRef?.player === exoPlayer) {
+                playerViewRef?.player = null
+            }
             exoPlayer.release()
         }
     }
 
-    AndroidView(
-        modifier = Modifier.fillMaxSize(),
-        factory = { ctx ->
-            PlayerView(ctx).apply {
-                player = exoPlayer
-                useController = true
-                resizeMode = aspectMode.toResizeMode()
-                playerViewRef = this
+    Box(modifier = Modifier.fillMaxSize()) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                PlayerView(ctx).apply {
+                    player = exoPlayer
+                    useController = true
+                    resizeMode = aspectMode.toResizeMode()
+                    playerViewRef = this
+                }
+            },
+            update = { pv ->
+                // Rebind new ExoPlayer whenever user switches M3U channel or local video!
+                if (pv.player !== exoPlayer) {
+                    pv.player = exoPlayer
+                }
+                val desiredMode = aspectMode.toResizeMode()
+                if (pv.resizeMode != desiredMode) {
+                    pv.resizeMode = desiredMode
+                }
+                playerViewRef = pv
+            }
+        )
+
+        if (!errorMessage.isNullOrBlank()) {
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(14.dp),
+                color = MaterialTheme.colorScheme.error.copy(alpha = 0.92f),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = errorMessage,
+                        modifier = Modifier.weight(1f, fill = false),
+                        color = Color.White,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    TextButton(onClick = { viewModel.carBridge.webReload() }) {
+                        Text("ลองใหม่", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                }
             }
         }
-    )
+    }
 }
 
 @OptIn(UnstableApi::class)

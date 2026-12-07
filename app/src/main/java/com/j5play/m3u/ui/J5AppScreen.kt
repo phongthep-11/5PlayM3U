@@ -131,7 +131,7 @@ private enum class AppTab(val label: String) {
 @Composable
 fun J5AppScreen(
     viewModel: MainViewModel,
-    onEnterTheaterMode: () -> Unit = {},
+    onEnterTheaterMode: (CarHubTab) -> Unit = {},
     onPickM3uFile: () -> Unit,
     onPickLocalVideo: () -> Unit = {}
 ) {
@@ -209,7 +209,7 @@ fun J5AppScreen(
                     },
                     actions = {
                         FilledTonalButton(
-                            onClick = onEnterTheaterMode,
+                            onClick = { onEnterTheaterMode(CarHubTab.SERVICES) },
                             modifier = Modifier.padding(end = 8.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                         ) {
@@ -317,7 +317,7 @@ fun J5AppScreen(
                         onPreviewChannel = { viewModel.openChannelPreview(it) },
                         onPlayLocalVideo = {
                             viewModel.playLocalVideo(it)
-                            onEnterTheaterMode()
+                            onEnterTheaterMode(CarHubTab.VIDEO_LIBRARY)
                         },
                         onDeleteLocalVideo = { viewModel.deleteLocalVideo(it) }
                     )

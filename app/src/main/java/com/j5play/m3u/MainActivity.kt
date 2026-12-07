@@ -17,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.j5play.m3u.ui.CarHubTab
 import com.j5play.m3u.ui.CarTheaterScreen
 import com.j5play.m3u.ui.J5AppScreen
 import com.j5play.m3u.ui.MainViewModel
@@ -27,6 +28,8 @@ class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
 
     private var isTheaterMode by mutableStateOf(false)
+    private var requestedTheaterTab by mutableStateOf(CarHubTab.SERVICES)
+    private var userOpenedSettingsManually by mutableStateOf(false)
 
     private val m3uFilePicker = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -78,14 +81,22 @@ class MainActivity : ComponentActivity() {
                 if (isTheaterMode) {
                     CarTheaterScreen(
                         viewModel = viewModel,
+                        initialTab = requestedTheaterTab,
                         onPickM3uFile = ::launchM3uPicker,
                         onPickLocalVideo = ::launchLocalVideoPicker,
-                        onOpenSettingsUi = { isTheaterMode = false }
+                        onOpenSettingsUi = {
+                            userOpenedSettingsManually = true
+                            isTheaterMode = false
+                        }
                     )
                 } else {
                     J5AppScreen(
                         viewModel = viewModel,
-                        onEnterTheaterMode = { isTheaterMode = true },
+                        onEnterTheaterMode = { targetTab ->
+                            userOpenedSettingsManually = false
+                            requestedTheaterTab = targetTab
+                            isTheaterMode = true
+                        },
                         onPickM3uFile = ::launchM3uPicker,
                         onPickLocalVideo = ::launchLocalVideoPicker
                     )
@@ -98,6 +109,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (isLaunchedOnCarDisplay(intent)) {
+            userOpenedSettingsManually = false
             isTheaterMode = true
         }
         handleIncomingViewIntent(intent)
@@ -105,7 +117,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (isLaunchedOnCarDisplay(intent)) {
+        if (!userOpenedSettingsManually && isLaunchedOnCarDisplay(intent)) {
             isTheaterMode = true
         }
     }
@@ -135,6 +147,7 @@ class MainActivity : ComponentActivity() {
                 it.startsWith("https://", ignoreCase = true)
         } ?: return
         viewModel.sendUrlToCar(input = url, desktopMode = false)
+        requestedTheaterTab = CarHubTab.BROWSER
         incoming.action = Intent.ACTION_MAIN
     }
 
