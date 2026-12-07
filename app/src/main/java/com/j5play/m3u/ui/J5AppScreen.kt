@@ -127,6 +127,7 @@ private enum class AppTab(val label: String) {
 @Composable
 fun J5AppScreen(
     viewModel: MainViewModel,
+    onEnterTheaterMode: () -> Unit = {},
     onPickM3uFile: () -> Unit
 ) {
     val bookmarks by viewModel.bookmarks.collectAsState()
@@ -193,11 +194,26 @@ fun J5AppScreen(
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "Android Auto Web & IPTV • สำหรับใช้งานขณะจอดรถ",
+                                    text = "Android Auto YouTube & IPTV • ใช้ขณะจอดรถ",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = EvTextSecondary
                                 )
                             }
+                        }
+                    },
+                    actions = {
+                        FilledTonalButton(
+                            onClick = onEnterTheaterMode,
+                            modifier = Modifier.padding(end = 8.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.Fullscreen,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text("จอรถเต็มจอ", style = MaterialTheme.typography.labelMedium)
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = EvSurface)
@@ -1340,7 +1356,10 @@ private fun SettingsAndGuideTab(
     val context = LocalContext.current
     var homeUrlInput by remember(settings.homeUrl) { mutableStateOf(settings.homeUrl) }
     var zoomSlider by remember(settings.webZoomPercent) { mutableIntStateOf(settings.webZoomPercent) }
-    val diagnosticReport = remember(context) { AndroidAutoDiagnostics.inspect(context) }
+    var audioOnlyMode by remember {
+        mutableStateOf(AndroidAutoDiagnostics.isAudioOnlyMediaServiceEnabled(context))
+    }
+    val diagnosticReport = remember(context, audioOnlyMode) { AndroidAutoDiagnostics.inspect(context) }
 
     Column(
         modifier = Modifier
@@ -1378,24 +1397,46 @@ private fun SettingsAndGuideTab(
                 Text(
                     text = "• ระบบปฏิบัติการ: ${diagnosticReport.androidVersionLabel} (API ${diagnosticReport.sdkInt})\n" +
                         "• แอป Android Auto: ${if (diagnosticReport.androidAutoInstalled) "ติดตั้งแล้ว (${diagnosticReport.androidAutoVersion ?: "ไม่ทราบเวอร์ชัน"})" else "ไม่พบในเครื่อง"}\n" +
-                        "• โหมดเสียง M3U บนจอรถ (MediaBrowserService): ${if (diagnosticReport.mediaServiceRegistered) "พร้อมใช้งานฟรี (เมื่อเปิด Unknown sources)" else "ไม่พบการลงทะเบียน"}\n" +
-                        "• โหมดจอภาพ Video/Web (CarAppService): ${if (diagnosticReport.carServiceRegistered) "ลงทะเบียนแล้ว" else "ไม่พบการลงทะเบียน"}\n" +
+                        "• โหมดจอภาพเต็มจอ YouTube + M3U (Parked Car-Launcher): ${if (diagnosticReport.parkedCarLauncherRegistered && !audioOnlyMode) "เปิดใช้งานอยู่ (รองรับ Android 15/16+)" else "ปิดชั่วคราว (อยู่ในโหมดเสียงอย่างเดียว)"}\n" +
+                        "• โหมดฟังเสียง M3U อย่างเดียว (MediaBrowserService): ${if (audioOnlyMode) "เปิดใช้งาน" else "ปิดไว้เพื่อให้ไอคอนเปิดหน้าจอวิดีโอ YouTube เต็มจอ"}\n" +
                         "• แหล่งที่ติดตั้งแอป: ${if (diagnosticReport.isInstalledFromPlayStore) "Google Play Store" else "ติดตั้งจากไฟล์ APK โดยตรง (${diagnosticReport.installerPackage ?: "sideload"})"}",
                     style = MaterialTheme.typography.bodySmall,
                     color = EvTextSecondary
                 )
-                if (diagnosticReport.mediaServiceRegistered) {
+                if (diagnosticReport.isAndroid15OrHigher && diagnosticReport.parkedCarLauncherRegistered && !audioOnlyMode) {
                     Text(
-                        text = "โหมดเสียง M3U / วิทยุ / ข่าว (ฟรีบนจอรถจริง): เปิด Developer settings ของ Android Auto → ติ๊ก \"Unknown sources\" และติ๊ก J5PlayM3U ใน \"ปรับแต่งตัวเปิดแอป (Customize launcher)\" แล้วเชื่อมต่อรถเพื่อเปิดฟังเสียงช่อง M3U และกดเปลี่ยนช่องจากพวงมาลัยได้ทันที",
+                        text = "พร้อมใช้งาน YouTube & M3U เต็มจอบน Android 15/16+: เข้าตั้งค่า Android Auto → เปิด Unknown sources → เข้า \"ปรับแต่งตัวเปิดแอป (Customize launcher)\" ติ๊กเปิด J5PlayM3U แล้วเปิดใช้งานขณะจอดรถ (เกียร์ P) ได้ทันที!",
                         style = MaterialTheme.typography.bodySmall,
                         color = EvEmerald
                     )
                 }
-                if (diagnosticReport.likelyHiddenBySideloadPolicy) {
-                    Text(
-                        text = "หมายเหตุสำหรับโหมดภาพวิดีโอ/YouTube บน Android 14+: Android Auto ซ่อนบริการ CarAppService ที่ติดตั้งแบบ APK โดยตรง (หากต้องการจอภาพบนรถจริงต้องติดตั้งผ่าน Play Console Internal Testing หรือใช้กล่อง Android AI Box)",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = EvAmber
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "สลับเป็นโหมดฟังเสียง M3U อย่างเดียวขณะขับ",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "ปิดไว้ (ค่าเริ่มต้น) เพื่อดูภาพ YouTube + M3U เต็มจอบน Android 15/16",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = EvTextSecondary
+                        )
+                    }
+                    Switch(
+                        checked = audioOnlyMode,
+                        onCheckedChange = { enabled ->
+                            AndroidAutoDiagnostics.setAudioOnlyMediaServiceEnabled(context, enabled)
+                            audioOnlyMode = enabled
+                            onNotify(
+                                if (enabled) "สลับเป็นโหมดฟังเสียง M3U แล้ว (กรุณาต่อ Android Auto ใหม่)"
+                                else "สลับกลับเป็นโหมดภาพเต็มจอ YouTube + M3U แล้ว"
+                            )
+                        }
                     )
                 }
                 OutlinedButton(
@@ -1520,10 +1561,10 @@ private fun SettingsAndGuideTab(
                 )
                 Text(
                     text = "1. เปิดตั้งค่า Android Auto บนมือถือ -> เลื่อนลงล่างสุดแตะที่ \"Version\" ซ้ำ 10 ครั้งเพื่อเปิดโหมด Developer Settings\n" +
-                        "2. กดเมนู 3 จุดมุมขวาบน -> เลือก Developer settings -> ตั้ง Application mode เป็น \"Developer\" และติ๊กเปิด \"Unknown sources\"\n" +
-                        "3. เข้าเมนู \"ปรับแต่งตัวเปิดแอป (Customize launcher)\" -> ติ๊กเปิด J5PlayM3U แล้วตั้งแบตเตอรี่แอปเป็น \"ไม่จำกัด (Unrestricted)\"\n" +
-                        "4. โหมดเสียง M3U (ฟรี ใช้งานบนรถจริงได้เลย): เพิ่มเพลย์ลิสต์ .m3u ในแท็บช่อง M3U แล้วเปิดไอคอน J5PlayM3U บนจอรถเพื่อเลือกช่องและกดเปลี่ยนช่องจากพวงมาลัย\n" +
-                        "5. โหมดจอภาพ Video/Web: รองรับเต็มรูปแบบบนมือถือ/แท็บเล็ต, กล่อง Android AI Box, DHU บนคอมฯ หรือเมื่อติดตั้งผ่าน Play Internal Testing",
+                        "2. กดเมนู 3 จุดมุมขวาบน -> เลือก Developer settings -> ติ๊กเปิด \"Unknown sources\"\n" +
+                        "3. เข้าเมนู \"ปรับแต่งตัวเปิดแอป (Customize launcher)\" -> ติ๊กเปิด J5PlayM3U\n" +
+                        "4. เชื่อมต่อรถ JAECOO 5 EV ขณะจอดเข้าเกียร์ P -> กดเปิดไอคอน J5PlayM3U บนจอรถ จะเข้าโหมด YouTube & M3U เต็มจอ สัมผัสเลื่อนและกดเลือกคลิปจากจอรถได้ทันที (แตะปุ่ม J5 มุมขวาบนเพื่อสลับช่อง M3U หรือค้นหา)\n" +
+                        "5. ทริคเสริม: เปิดแอป YouTube บนมือถือ -> กดปุ่ม \"แชร์ (Share)\" -> เลือก J5PlayM3U เพื่อส่งคลิปนั้นไปเตรียมเปิดบนจอรถทันที!",
                     style = MaterialTheme.typography.bodySmall,
                     color = EvTextSecondary
                 )

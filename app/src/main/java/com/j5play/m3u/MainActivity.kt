@@ -1,18 +1,33 @@
 package com.j5play.m3u
 
+import android.content.Intent
+import android.content.res.Configuration
+import android.os.Build
 import android.os.Bundle
+import android.view.Display
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import com.j5play.m3u.ui.CarTheaterScreen
 import com.j5play.m3u.ui.J5AppScreen
 import com.j5play.m3u.ui.MainViewModel
 import com.j5play.m3u.ui.theme.J5PlayTheme
+import com.j5play.m3u.web.ShareIntentParser
 
 class MainActivity : ComponentActivity() {
 
     private val viewModel: MainViewModel by viewModels()
+
+    private var isTheaterMode by mutableStateOf(false)
 
     private val m3uFilePicker = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -25,23 +40,98 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+
+        if (isLaunchedOnCarDisplay(intent)) {
+            isTheaterMode = true
+        }
+        handleIncomingShareIntent(intent)
+
         setContent {
-            J5PlayTheme {
-                J5AppScreen(
-                    viewModel = viewModel,
-                    onPickM3uFile = {
-                        m3uFilePicker.launch(
-                            arrayOf(
-                                "audio/x-mpegurl",
-                                "application/vnd.apple.mpegurl",
-                                "application/x-mpegurl",
-                                "text/plain",
-                                "*/*"
-                            )
-                        )
-                    }
-                )
+            LaunchedEffect(isTheaterMode) {
+                updateSystemBars(hideBars = isTheaterMode)
             }
+
+            J5PlayTheme {
+                if (isTheaterMode) {
+                    CarTheaterScreen(
+                        viewModel = viewModel,
+                        onOpenSettingsUi = { isTheaterMode = false }
+                    )
+                } else {
+                    J5AppScreen(
+                        viewModel = viewModel,
+                        onEnterTheaterMode = { isTheaterMode = true },
+                        onPickM3uFile = {
+                            m3uFilePicker.launch(
+                                arrayOf(
+                                    "audio/x-mpegurl",
+                                    "application/vnd.apple.mpegurl",
+                                    "application/x-mpegurl",
+                                    "text/plain",
+                                    "*/*"
+                                )
+                            )
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (isLaunchedOnCarDisplay(intent)) {
+            isTheaterMode = true
+        }
+        handleIncomingShareIntent(intent)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (isLaunchedOnCarDisplay(intent)) {
+            isTheaterMode = true
+        }
+    }
+
+    private fun isLaunchedOnCarDisplay(launchIntent: Intent?): Boolean {
+        val currentDisplayId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching { display?.displayId }.getOrNull() ?: Display.DEFAULT_DISPLAY
+        } else {
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay?.displayId ?: Display.DEFAULT_DISPLAY
+        }
+        if (currentDisplayId != Display.DEFAULT_DISPLAY) return true
+
+        val uiModeType = resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK
+        if (uiModeType == Configuration.UI_MODE_TYPE_CAR) return true
+
+        return launchIntent?.categories?.contains("android.intent.category.CAR_LAUNCHER") == true
+    }
+
+    private fun handleIncomingShareIntent(incoming: Intent?) {
+        if (incoming?.action != Intent.ACTION_SEND) return
+        val sharedText = incoming.getStringExtra(Intent.EXTRA_TEXT)
+        val sharedSubject = incoming.getStringExtra(Intent.EXTRA_SUBJECT)
+        val parsed = ShareIntentParser.parseSharedText(sharedText, sharedSubject) ?: return
+        viewModel.sendUrlToCar(
+            input = parsed.url,
+            desktopMode = false,
+            titleHint = parsed.titleHint
+        )
+        viewModel.showToastMessage("รับลิงก์แล้ว พร้อมเล่นบนจอรถทันที")
+        // Clear action so configuration changes do not re-trigger
+        incoming.action = Intent.ACTION_MAIN
+    }
+
+    private fun updateSystemBars(hideBars: Boolean) {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        if (hideBars) {
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller.show(WindowInsetsCompat.Type.systemBars())
         }
     }
 }

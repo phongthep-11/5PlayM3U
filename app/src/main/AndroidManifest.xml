@@ -9,8 +9,9 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
-    <!-- Android Auto Car App Library permissions for NavigationTemplate + Surface access -->
+    <!-- Android Auto Car App / Surface permissions -->
     <uses-permission android:name="androidx.car.app.NAVIGATION_TEMPLATES" />
+    <uses-permission android:name="androidx.car.app.MAP_TEMPLATES" />
     <uses-permission android:name="androidx.car.app.ACCESS_SURFACE" />
 
     <!-- Allow inspecting Android Auto package presence/version in the built-in diagnostic card -->
@@ -21,6 +22,7 @@
     <application
         android:name=".J5Application"
         android:allowBackup="false"
+        android:appCategory="game"
         android:hardwareAccelerated="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
@@ -30,32 +32,73 @@
         android:theme="@style/Theme.J5PlayM3U"
         android:usesCleartextTraffic="true">
 
-        <!-- Declare Android Auto template app support -->
+        <meta-data
+            android:name="distractionOptimized"
+            android:value="true" />
+
+        <meta-data
+            android:name="android.max_aspect"
+            android:value="4.0" />
+
+        <meta-data
+            android:name="androidx.car.app.minCarApiLevel"
+            android:value="7" />
+
         <meta-data
             android:name="com.google.android.gms.car.application"
             android:resource="@xml/automotive_app_desc" />
 
-        <!-- Minimum Car App Library API level supported -->
-        <meta-data
-            android:name="androidx.car.app.minCarApiLevel"
-            android:value="1" />
-
-        <!-- Phone Companion UI Activity -->
+        <!--
+          Primary Activity supporting BOTH Phone UI and Android 15/16+ Android Auto Parked App
+          (CAR_LAUNCHER + resizeableActivity) so Unknown sources unlocks full-screen YouTube & M3U!
+        -->
         <activity
             android:name=".MainActivity"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|layoutDirection|locale|keyboard|keyboardHidden"
             android:exported="true"
+            android:label="@string/app_name"
             android:launchMode="singleTop"
+            android:resizeableActivity="true"
             android:theme="@style/Theme.J5PlayM3U">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.CAR_LAUNCHER" />
+                <category android:name="androidx.car.app.category.NAVIGATION" />
+                <category android:name="android.intent.category.APP_MAPS" />
             </intent-filter>
+
+            <!-- Receive shared YouTube / web / stream links from other apps (Share -> J5PlayM3U) -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+
+            <layout
+                android:defaultHeight="480dp"
+                android:defaultWidth="800dp"
+                android:gravity="fill"
+                android:minHeight="1dp"
+                android:minWidth="1dp" />
+
+            <meta-data
+                android:name="distractionOptimized"
+                android:value="true" />
+            <meta-data
+                android:name="android.max_aspect"
+                android:value="5.0" />
         </activity>
 
-        <!-- Android Auto Media3 Audio/M3U Service (works on real cars with Unknown sources enabled) -->
+        <!--
+          Optional Audio-only M3U MediaLibraryService: disabled by default so CAR_LAUNCHER
+          takes priority for full-screen YouTube + M3U video on Android 15/16.
+          Can be toggled on in Settings for audio-only driving mode or Android 13/14 phones.
+        -->
         <service
             android:name=".media.J5MediaLibraryService"
+            android:enabled="false"
             android:exported="true"
             android:foregroundServiceType="mediaPlayback"
             android:icon="@mipmap/ic_launcher"
@@ -66,9 +109,10 @@
             </intent-filter>
         </service>
 
-        <!-- Android Auto CarAppService -->
+        <!-- Optional CarAppService (disabled by default; used only for Play Internal Testing / DHU) -->
         <service
             android:name=".car.J5CarAppService"
+            android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher"
             android:label="@string/app_name">
