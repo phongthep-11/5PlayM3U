@@ -17,12 +17,14 @@ import kotlinx.coroutines.flow.update
 
 sealed interface CarCommand {
     data class OpenUrl(val url: String, val desktopMode: Boolean = false) : CarCommand
+    data object ResumeWeb : CarCommand
     data class PlayChannel(val channel: M3uChannel) : CarCommand
     data object TogglePlayPause : CarCommand
     data object WebBack : CarCommand
     data object WebForward : CarCommand
     data object WebReload : CarCommand
     data object ToggleWebFullscreen : CarCommand
+    data object ClearWebCache : CarCommand
     data class SetZoom(val zoomPercent: Int) : CarCommand
     data class SetAspectMode(val aspectMode: VideoAspectMode) : CarCommand
     data class UpdateWebPreferences(
@@ -34,7 +36,7 @@ sealed interface CarCommand {
 
 /**
  * In-process command & telemetry bridge between the Phone companion UI
- * and the Android Auto CarAppService surface renderer.
+ * and the Car Theater / Browser screen.
  */
 class CarPlaybackBridge(private val repository: AppRepository) {
 
@@ -67,7 +69,7 @@ class CarPlaybackBridge(private val repository: AppRepository) {
                 lastUrl = cleanUrl
             )
         }
-        // When car is not connected yet, record immediately; when connected, CarPresentation
+        // When car theater is not active yet, record immediately; when active, TheaterWebBrowser
         // records on page load (and AppRepository deduplicates normalized URLs).
         if (!_state.value.isCarConnected || !titleHint.isNullOrBlank()) {
             repository.recordWebHistory(
@@ -192,9 +194,26 @@ class CarPlaybackBridge(private val repository: AppRepository) {
         _commands.tryEmit(CarCommand.SetAspectMode(nextAspect))
     }
 
+    fun clearWebCache() {
+        _commands.tryEmit(CarCommand.ClearWebCache)
+    }
+
     fun switchToWeb() {
         val url = _state.value.currentUrl.ifBlank { repository.settings.value.homeUrl }
-        openUrl(url, _state.value.desktopMode)
+        repository.updateSettings {
+            it.copy(
+                lastMode = CarDisplayMode.WEB,
+                lastUrl = url
+            )
+        }
+        _state.update {
+            it.copy(
+                mode = CarDisplayMode.WEB,
+                currentUrl = url,
+                errorMessage = null
+            )
+        }
+        _commands.tryEmit(CarCommand.ResumeWeb)
     }
 
     fun switchToM3uOrFirst() {

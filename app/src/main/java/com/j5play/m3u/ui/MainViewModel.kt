@@ -6,7 +6,6 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import android.webkit.CookieManager
 import android.webkit.WebStorage
-import android.webkit.WebView
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.j5play.m3u.BuildConfig
@@ -20,6 +19,7 @@ import com.j5play.m3u.data.M3uChannel
 import com.j5play.m3u.data.M3uNetworkFetcher
 import com.j5play.m3u.data.M3uPlaylistSource
 import com.j5play.m3u.data.WebHistoryItem
+import com.j5play.m3u.ui.components.ChannelLogoLoader
 import com.j5play.m3u.updater.AppUpdateManager
 import com.j5play.m3u.updater.ReleaseUpdateInfo
 import com.j5play.m3u.updater.UpdateUiState
@@ -387,9 +387,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             CookieManager.getInstance().removeAllCookies(null)
             CookieManager.getInstance().flush()
             WebStorage.getInstance().deleteAllData()
-            WebView(app).apply {
-                clearCache(true)
-                destroy()
+        }
+        carBridge.clearWebCache()
+        ChannelLogoLoader.clearCache()
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                listOf("WebView", "org.chromium.android_webview").forEach { dirName ->
+                    val dir = File(app.cacheDir, dirName)
+                    if (dir.exists()) dir.deleteRecursively()
+                }
             }
         }
         repository.clearWebHistory()

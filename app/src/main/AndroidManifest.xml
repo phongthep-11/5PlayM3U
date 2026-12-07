@@ -5,12 +5,7 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-
-    <!-- Android Auto Parked App surface & map permissions -->
-    <uses-permission android:name="androidx.car.app.ACCESS_SURFACE" />
-    <uses-permission android:name="androidx.car.app.MAP_TEMPLATES" />
 
     <!-- Allow inspecting Android Auto package presence/version in the built-in diagnostic card -->
     <queries>
@@ -37,14 +32,6 @@
         <meta-data
             android:name="android.max_aspect"
             android:value="4.0" />
-
-        <meta-data
-            android:name="androidx.car.app.minCarApiLevel"
-            android:value="7" />
-
-        <meta-data
-            android:name="com.google.android.gms.car.application"
-            android:resource="@xml/automotive_app_desc" />
 
         <!--
           Primary Activity for Android 15/16+ Android Auto Parked App (CAR_LAUNCHER).

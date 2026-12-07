@@ -73,6 +73,7 @@ import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VideoFile
 import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.AlertDialog
@@ -396,6 +397,7 @@ fun J5AppScreen(
                         onToggleFullscreen = { viewModel.carBridge.toggleWebFullscreen() },
                         onZoomIn = { viewModel.carBridge.adjustZoom(+15) },
                         onZoomOut = { viewModel.carBridge.adjustZoom(-15) },
+                        onResetZoom = { viewModel.carBridge.setZoom(100) },
                         onToggleDesktop = {
                             viewModel.carBridge.openUrl(carState.currentUrl, !carState.desktopMode)
                         },
@@ -957,7 +959,7 @@ private fun MediaLibraryTab(
             GROUP_FILTER_FAVORITES -> channels.filter { it.id in favoriteChannelIds }
             GROUP_FILTER_RECENT -> recentChannels
             null -> channels
-            else -> channels.filter { it.group == selectedGroup }
+            else -> channels.filter { it.group.ifBlank { "ทั่วไป" } == selectedGroup }
         }
         baseList.filter { ch ->
             searchQuery.isBlank() ||
@@ -1324,6 +1326,7 @@ private fun CarRemoteTab(
     onToggleFullscreen: () -> Unit,
     onZoomIn: () -> Unit,
     onZoomOut: () -> Unit,
+    onResetZoom: () -> Unit,
     onToggleDesktop: () -> Unit,
     onPrevChannel: () -> Unit,
     onPlayPause: () -> Unit,
@@ -1431,6 +1434,44 @@ private fun CarRemoteTab(
             }
         }
 
+        // Car Error Alert Banner (surface playback / web errors directly on phone remote)
+        carState.errorMessage?.takeIf { it.isNotBlank() }?.let { errMsg ->
+            GlassCard(
+                contentPadding = 14.dp,
+                cornerRadius = 18.dp,
+                borderColor = EvRose.copy(alpha = 0.55f)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    IconWell(
+                        icon = Icons.Rounded.Warning,
+                        tint = EvRose,
+                        size = 36.dp,
+                        iconSize = 18.dp
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "พบข้อผิดพลาดบนหน้าจอรถ",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = EvRose,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = errMsg,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = EvTextPrimary
+                        )
+                    }
+                    TextButton(onClick = onReload) {
+                        Text("ลองใหม่", color = EvCyan, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
         // Mode Switcher Pill
         SegmentedPillRow(
             items = listOf(CarDisplayMode.WEB, CarDisplayMode.M3U_PLAYER),
@@ -1460,7 +1501,7 @@ private fun CarRemoteTab(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 RemoteQuickCell(Icons.Rounded.ZoomOut, "ย่อเว็บ", Modifier.weight(1f), onZoomOut)
-                RemoteQuickCell(Icons.Rounded.Tune, "${carState.webZoomPercent}%", Modifier.weight(1f), onToggleFullscreen)
+                RemoteQuickCell(Icons.Rounded.Tune, "รีเซ็ต ${carState.webZoomPercent}%", Modifier.weight(1f), onResetZoom)
                 RemoteQuickCell(Icons.Rounded.ZoomIn, "ขยายเว็บ", Modifier.weight(1f), onZoomIn)
             }
         }
@@ -1560,10 +1601,13 @@ private fun SettingsTab(
                 )
             },
             confirmButton = {
-                Button(onClick = {
-                    onSaveHomeUrl(input)
-                    showHomeUrlDialog = false
-                }) { Text("บันทึก") }
+                Button(
+                    enabled = input.isNotBlank(),
+                    onClick = {
+                        onSaveHomeUrl(input)
+                        showHomeUrlDialog = false
+                    }
+                ) { Text("บันทึก") }
             },
             dismissButton = {
                 TextButton(onClick = { showHomeUrlDialog = false }) { Text("ยกเลิก") }
@@ -1861,7 +1905,10 @@ private fun AddBookmarkDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { onConfirm(title, url, category, desktopMode) }) { Text("บันทึก") }
+            Button(
+                enabled = url.isNotBlank(),
+                onClick = { onConfirm(title, url, category, desktopMode) }
+            ) { Text("บันทึก") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("ยกเลิก") }
@@ -1888,7 +1935,10 @@ private fun ImportM3uUrlDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { onConfirm(name, url) }) { Text("นำเข้า") }
+            Button(
+                enabled = url.isNotBlank(),
+                onClick = { onConfirm(name, url) }
+            ) { Text("นำเข้า") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("ยกเลิก") }
@@ -1917,7 +1967,10 @@ private fun AddSingleChannelDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { onConfirm(name, url, group) }) { Text("เพิ่มช่อง") }
+            Button(
+                enabled = url.isNotBlank(),
+                onClick = { onConfirm(name, url, group) }
+            ) { Text("เพิ่มช่อง") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("ยกเลิก") }

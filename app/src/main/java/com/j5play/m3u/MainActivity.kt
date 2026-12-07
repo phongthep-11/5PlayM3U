@@ -148,6 +148,8 @@ class MainActivity : ComponentActivity() {
         } ?: return
         viewModel.sendUrlToCar(input = url, desktopMode = false)
         requestedTheaterTab = CarHubTab.BROWSER
+        userOpenedSettingsManually = false
+        isTheaterMode = true
         incoming.action = Intent.ACTION_MAIN
     }
 

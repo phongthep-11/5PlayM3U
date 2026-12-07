@@ -323,7 +323,7 @@ private fun M3uPreviewPlayer(
             override fun onPlayerError(error: PlaybackException) {
                 val canAutoRetry = autoReconnectState.value &&
                     !isPausedByLifecycle &&
-                    StreamReconnectPolicy.isRetryableErrorCode(error.errorCode, isLocalContentUri)
+                    StreamReconnectPolicy.isRetryable(error, isLocalContentUri)
                 val nextAttempt = retryAttempt + 1
                 val delayMs = if (canAutoRetry) StreamReconnectPolicy.nextDelayMs(nextAttempt) else null
 

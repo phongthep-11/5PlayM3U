@@ -1,6 +1,7 @@
 package com.j5play.m3u.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -135,5 +136,36 @@ class M3uParserTest {
         assertEquals("Front Cam", channels[0].name)
         assertEquals("กล้องวงจรปิด", channels[0].group)
         assertEquals("rtsp://192.168.1.50:554/h264", channels[0].url)
+    }
+
+    @Test
+    fun preservesStableChannelIdsWhenPlaylistOrderChanges() {
+        val v1 = """
+            #EXTM3U
+            #EXTINF:-1,Channel A
+            https://cdn.example.com/a.m3u8
+            #EXTINF:-1,Channel B
+            https://cdn.example.com/b.m3u8
+        """.trimIndent()
+
+        val v2 = """
+            #EXTM3U
+            #EXTINF:-1,New Channel Top
+            https://cdn.example.com/new.m3u8
+            #EXTINF:-1,Channel A Renamed
+            https://cdn.example.com/a.m3u8
+            #EXTINF:-1,Channel B
+            https://cdn.example.com/b.m3u8
+            #EXTINF:-1,Channel B Mirror
+            https://cdn.example.com/b.m3u8
+        """.trimIndent()
+
+        val parsed1 = M3uParser.parse(v1, playlistId = "pl-stable")
+        val parsed2 = M3uParser.parse(v2, playlistId = "pl-stable")
+
+        assertEquals(parsed1[0].id, parsed2[1].id)
+        assertEquals(parsed1[1].id, parsed2[2].id)
+        // Duplicate identical URL within the same playlist still gets a unique ID
+        assertNotEquals(parsed2[2].id, parsed2[3].id)
     }
 }

@@ -33,9 +33,13 @@ import com.j5play.m3u.ui.theme.EvCyan
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 
 /**
  * Lightweight zero-dependency in-memory LRU cache and downsampling loader for M3U tvg-logo images.
@@ -48,14 +52,57 @@ object ChannelLogoLoader {
     private const val TARGET_PX = 128
     private const val TIMEOUT_MS = 6_000
     private const val MAX_REDIRECTS = 3
+    internal const val FAILURE_RETRY_COOLDOWN_MS = 60_000L
 
-    private val memoryCache = object : LruCache<String, Bitmap>(MAX_CACHE_KB) {
-        override fun sizeOf(key: String, value: Bitmap): Int {
-            return (value.byteCount / 1024).coerceAtLeast(1)
+    private val loaderScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private val memoryCacheLazy = lazy {
+        object : LruCache<String, Bitmap>(MAX_CACHE_KB) {
+            override fun sizeOf(key: String, value: Bitmap): Int {
+                return (value.byteCount / 1024).coerceAtLeast(1)
+            }
         }
     }
+    private val memoryCache: LruCache<String, Bitmap> get() = memoryCacheLazy.value
 
-    private val failedUrls: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
+    private val failedTimestamps = ConcurrentHashMap<String, Long>()
+    private val inFlight = ConcurrentHashMap<String, Deferred<Bitmap?>>()
+
+    fun clearCache() {
+        if (memoryCacheLazy.isInitialized()) {
+            memoryCache.evictAll()
+        }
+        failedTimestamps.clear()
+    }
+
+    internal fun computeSampleSize(srcW: Int, srcH: Int, targetPx: Int = TARGET_PX): Int {
+        if (srcW <= 0 || srcH <= 0 || targetPx <= 0) return 1
+        val maxDim = maxOf(srcW, srcH)
+        var sampleSize = 1
+        while (maxDim / (sampleSize * 2) >= targetPx) {
+            sampleSize *= 2
+        }
+        return sampleSize
+    }
+
+    internal fun isFailureCooldownActive(
+        failedAtMillis: Long?,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Boolean {
+        if (failedAtMillis == null) return false
+        return (nowMillis - failedAtMillis) < FAILURE_RETRY_COOLDOWN_MS
+    }
+
+    private fun recordFailure(url: String) {
+        val now = System.currentTimeMillis()
+        if (failedTimestamps.size > 400) {
+            failedTimestamps.entries.removeIf { !isFailureCooldownActive(it.value, now) }
+            if (failedTimestamps.size > 600) {
+                failedTimestamps.clear()
+            }
+        }
+        failedTimestamps[url] = now
+    }
 
     fun normalizeUrl(raw: String?): String? {
         val trimmed = raw?.trim().orEmpty()
@@ -77,22 +124,31 @@ object ChannelLogoLoader {
     suspend fun load(rawUrl: String?): Bitmap? {
         val url = normalizeUrl(rawUrl) ?: return null
         memoryCache.get(url)?.let { return it }
-        if (failedUrls.contains(url)) return null
 
-        val decoded = withContext(Dispatchers.IO) {
-            fetchAndDecodeBitmap(url)
-        }
-
-        if (decoded != null) {
-            memoryCache.put(url, decoded)
-            return decoded
-        } else {
-            if (failedUrls.size > 600) {
-                failedUrls.clear()
-            }
-            failedUrls.add(url)
+        val now = System.currentTimeMillis()
+        if (isFailureCooldownActive(failedTimestamps[url], now)) {
             return null
         }
+
+        var created: Deferred<Bitmap?>? = null
+        val deferred = inFlight.computeIfAbsent(url) { key ->
+            loaderScope.async(start = CoroutineStart.LAZY) {
+                try {
+                    val decoded = fetchAndDecodeBitmap(key)
+                    if (decoded != null) {
+                        failedTimestamps.remove(key)
+                        memoryCache.put(key, decoded)
+                    } else {
+                        recordFailure(key)
+                    }
+                    decoded
+                } finally {
+                    inFlight.remove(key)
+                }
+            }.also { created = it }
+        }
+        created?.start()
+        return deferred.await()
     }
 
     private fun fetchAndDecodeBitmap(initialUrl: String): Bitmap? {
@@ -143,10 +199,7 @@ object ChannelLogoLoader {
                 val srcH = boundsOpts.outHeight
                 if (srcW <= 0 || srcH <= 0) return null
 
-                var sampleSize = 1
-                while (srcW / (sampleSize * 2) >= TARGET_PX && srcH / (sampleSize * 2) >= TARGET_PX) {
-                    sampleSize *= 2
-                }
+                val sampleSize = computeSampleSize(srcW, srcH, TARGET_PX)
 
                 val decodeOpts = BitmapFactory.Options().apply {
                     inJustDecodeBounds = false

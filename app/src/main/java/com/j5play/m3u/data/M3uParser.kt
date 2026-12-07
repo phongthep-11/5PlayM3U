@@ -55,6 +55,7 @@ object M3uParser {
         }
 
         val channels = mutableListOf<M3uChannel>()
+        val urlOccurrences = mutableMapOf<String, Int>()
         var pendingName: String? = null
         var pendingGroup: String? = null
         var pendingLogo: String? = null
@@ -121,12 +122,14 @@ object M3uParser {
                 isSupportedStreamUrl(line) -> {
                     val (cleanUrl, inlineUa, inlineRef) = extractInlineHeaders(line)
                     val index = channels.size
+                    val occurrence = urlOccurrences[cleanUrl] ?: 0
+                    urlOccurrences[cleanUrl] = occurrence + 1
                     val name = pendingName?.takeIf { it.isNotBlank() }
                         ?: deriveNameFromUrl(cleanUrl, index + 1)
 
                     channels.add(
                         M3uChannel(
-                            id = stableId(playlistId, cleanUrl, index),
+                            id = stableId(playlistId, cleanUrl, occurrence),
                             playlistId = playlistId,
                             name = name,
                             url = cleanUrl,
@@ -225,8 +228,12 @@ object M3uParser {
         return if (segment.length in 2..40) segment else "ช่อง #$fallbackIndex"
     }
 
-    private fun stableId(playlistId: String, url: String, index: Int): String {
-        val key = "$playlistId|$index|$url"
+    private fun stableId(playlistId: String, url: String, occurrence: Int): String {
+        val key = if (occurrence == 0) {
+            "$playlistId|$url"
+        } else {
+            "$playlistId|$url#$occurrence"
+        }
         return UUID.nameUUIDFromBytes(key.toByteArray(Charsets.UTF_8)).toString()
     }
 }

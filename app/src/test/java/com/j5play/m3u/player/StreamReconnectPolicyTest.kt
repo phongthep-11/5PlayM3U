@@ -77,4 +77,29 @@ class StreamReconnectPolicyTest {
 
         assertNull(StreamReconnectPolicy.nextDelayMs(StreamReconnectPolicy.MAX_AUTO_RETRIES + 1))
     }
+
+    @Test
+    fun `fails fast on permanent HTTP 4xx errors and retries transient 408, 429, 5xx`() {
+        listOf(400, 401, 403, 404, 410, 451).forEach { status ->
+            assertFalse(
+                "Expected HTTP $status NOT to be retryable",
+                StreamReconnectPolicy.isRetryableErrorCode(
+                    PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+                    isLocalFile = false,
+                    httpStatusCode = status
+                )
+            )
+        }
+
+        listOf(null, 408, 429, 500, 502, 503, 504).forEach { status ->
+            assertTrue(
+                "Expected HTTP $status to be retryable",
+                StreamReconnectPolicy.isRetryableErrorCode(
+                    PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+                    isLocalFile = false,
+                    httpStatusCode = status
+                )
+            )
+        }
+    }
 }

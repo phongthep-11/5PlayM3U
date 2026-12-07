@@ -7,6 +7,7 @@ import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -88,6 +89,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -271,7 +273,7 @@ fun CarTheaterScreen(
     LaunchedEffect(Unit) {
         viewModel.carBridge.commands.collect { cmd ->
             when (cmd) {
-                is CarCommand.OpenUrl -> activeTab = CarHubTab.BROWSER
+                is CarCommand.OpenUrl, CarCommand.ResumeWeb -> activeTab = CarHubTab.BROWSER
                 is CarCommand.PlayChannel -> activeTab = CarHubTab.VIDEO_LIBRARY
                 else -> Unit
             }
@@ -316,13 +318,23 @@ fun CarTheaterScreen(
     BackHandler(
         enabled = exitHtml5FullscreenCallback != null ||
             immersiveFullscreen ||
-            (activeTab == CarHubTab.BROWSER && carState.canGoBack) ||
+            (activeTab == CarHubTab.BROWSER && (carState.isWebFullscreen || carState.canGoBack)) ||
             activeTab != CarHubTab.SERVICES
     ) {
         when {
             exitHtml5FullscreenCallback != null -> exitHtml5FullscreenCallback?.invoke()
-            immersiveFullscreen -> immersiveFullscreen = false
-            activeTab == CarHubTab.BROWSER && webViewRef?.canGoBack() == true -> webViewRef?.goBack()
+            immersiveFullscreen -> {
+                if (activeTab == CarHubTab.BROWSER && carState.isWebFullscreen) {
+                    webViewRef?.evaluateJavascript(
+                        "window.__j5ExitImmersiveFullscreen && window.__j5ExitImmersiveFullscreen();",
+                        null
+                    )
+                }
+                immersiveFullscreen = false
+            }
+            activeTab == CarHubTab.BROWSER && (carState.isWebFullscreen || webViewRef?.canGoBack() == true) -> {
+                viewModel.carBridge.webBack()
+            }
             activeTab != CarHubTab.SERVICES -> activeTab = CarHubTab.SERVICES
         }
     }
@@ -470,6 +482,31 @@ fun CarTheaterScreen(
                             onEnterFullscreen = { immersiveFullscreen = true }
                         )
                     }
+                    if (activeTab == CarHubTab.BROWSER && !carState.errorMessage.isNullOrBlank()) {
+                        Surface(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(14.dp),
+                            color = MaterialTheme.colorScheme.error.copy(alpha = 0.92f),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = carState.errorMessage.orEmpty(),
+                                    modifier = Modifier.weight(1f, fill = false),
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                TextButton(onClick = { viewModel.carBridge.webReload() }) {
+                                    Text("ลองใหม่", color = Color.White, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -506,6 +543,12 @@ fun CarTheaterScreen(
                         IconButton(
                             onClick = {
                                 exitHtml5FullscreenCallback?.invoke()
+                                if (activeTab == CarHubTab.BROWSER && carState.isWebFullscreen) {
+                                    webViewRef?.evaluateJavascript(
+                                        "window.__j5ExitImmersiveFullscreen && window.__j5ExitImmersiveFullscreen();",
+                                        null
+                                    )
+                                }
                                 immersiveFullscreen = false
                             },
                             modifier = Modifier.size(36.dp)
@@ -1012,6 +1055,13 @@ private enum class CarLibraryTab {
     LOCAL
 }
 
+private data class PlayerRenderProps(
+    val channel: M3uChannel,
+    val aspectMode: VideoAspectMode,
+    val errorMessage: String?,
+    val autoReconnectEnabled: Boolean
+)
+
 @Composable
 private fun VideoLibraryPanel(
     channels: List<M3uChannel>,
@@ -1044,15 +1094,17 @@ private fun VideoLibraryPanel(
         recentChannelIds.mapNotNull { channelById[it] }
     }
 
-    if (immersiveFullscreen && activeChannel != null) {
-        TheaterM3uPlayer(
-            channel = activeChannel,
-            aspectMode = aspectMode,
-            errorMessage = errorMessage,
-            autoReconnectEnabled = autoReconnectStreams,
-            viewModel = viewModel
-        )
-        return
+    // Preserve the exact ExoPlayer & PlayerView instance across fullscreen toggles and orientation switches
+    val sharedM3uPlayer = remember(viewModel) {
+        movableContentOf<PlayerRenderProps> { props ->
+            TheaterM3uPlayer(
+                channel = props.channel,
+                aspectMode = props.aspectMode,
+                errorMessage = props.errorMessage,
+                autoReconnectEnabled = props.autoReconnectEnabled,
+                viewModel = viewModel
+            )
+        }
     }
 
     BoxWithConstraints(
@@ -1072,56 +1124,59 @@ private fun VideoLibraryPanel(
                             .fillMaxWidth()
                             .weight(1f)
                     ) {
-                        TheaterM3uPlayer(
-                            channel = activeChannel,
-                            aspectMode = aspectMode,
-                            errorMessage = errorMessage,
-                            autoReconnectEnabled = autoReconnectStreams,
-                            viewModel = viewModel
+                        sharedM3uPlayer(
+                            PlayerRenderProps(
+                                channel = activeChannel,
+                                aspectMode = aspectMode,
+                                errorMessage = errorMessage,
+                                autoReconnectEnabled = autoReconnectStreams
+                            )
                         )
                     }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(EvSurface)
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = activeChannel.name,
-                            modifier = Modifier.weight(1f),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = EvCyan,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (!isLocalActive) {
-                            IconButton(
-                                onClick = { onToggleFavorite(activeChannel) },
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (isActiveFav) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                                    contentDescription = "ช่องโปรด",
-                                    tint = if (isActiveFav) EvAmber else EvTextSecondary
-                                )
+                    if (!immersiveFullscreen) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(EvSurface)
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = activeChannel.name,
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = EvCyan,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (!isLocalActive) {
+                                IconButton(
+                                    onClick = { onToggleFavorite(activeChannel) },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (isActiveFav) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                        contentDescription = "ช่องโปรด",
+                                        tint = if (isActiveFav) EvAmber else EvTextSecondary
+                                    )
+                                }
                             }
-                        }
-                        IconButton(onClick = { viewModel.carBridge.playPreviousChannel() }, modifier = Modifier.size(34.dp)) {
-                            Icon(Icons.Rounded.SkipPrevious, contentDescription = "ก่อนหน้า")
-                        }
-                        IconButton(onClick = { viewModel.carBridge.togglePlayPause() }, modifier = Modifier.size(34.dp)) {
-                            Icon(if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, contentDescription = "เล่น/หยุด")
-                        }
-                        IconButton(onClick = { viewModel.carBridge.playNextChannel() }, modifier = Modifier.size(34.dp)) {
-                            Icon(Icons.Rounded.SkipNext, contentDescription = "ถัดไป")
-                        }
-                        IconButton(onClick = { viewModel.carBridge.cycleAspectMode() }, modifier = Modifier.size(34.dp)) {
-                            Icon(Icons.Rounded.AspectRatio, contentDescription = "สัดส่วนภาพ")
-                        }
-                        IconButton(onClick = onEnterFullscreen, modifier = Modifier.size(34.dp)) {
-                            Icon(Icons.Rounded.Fullscreen, contentDescription = "เต็มจอ", tint = EvCyan)
+                            IconButton(onClick = { viewModel.carBridge.playPreviousChannel() }, modifier = Modifier.size(34.dp)) {
+                                Icon(Icons.Rounded.SkipPrevious, contentDescription = "ก่อนหน้า")
+                            }
+                            IconButton(onClick = { viewModel.carBridge.togglePlayPause() }, modifier = Modifier.size(34.dp)) {
+                                Icon(if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, contentDescription = "เล่น/หยุด")
+                            }
+                            IconButton(onClick = { viewModel.carBridge.playNextChannel() }, modifier = Modifier.size(34.dp)) {
+                                Icon(Icons.Rounded.SkipNext, contentDescription = "ถัดไป")
+                            }
+                            IconButton(onClick = { viewModel.carBridge.cycleAspectMode() }, modifier = Modifier.size(34.dp)) {
+                                Icon(Icons.Rounded.AspectRatio, contentDescription = "สัดส่วนภาพ")
+                            }
+                            IconButton(onClick = onEnterFullscreen, modifier = Modifier.size(34.dp)) {
+                                Icon(Icons.Rounded.Fullscreen, contentDescription = "เต็มจอ", tint = EvCyan)
+                            }
                         }
                     }
                 }
@@ -1341,16 +1396,30 @@ private fun VideoLibraryPanel(
         if (isWideCarLayout) {
             Row(modifier = Modifier.fillMaxSize()) {
                 if (activeChannel != null) {
-                    playerSection(Modifier.weight(1.35f).fillMaxSize())
+                    val playerMod = if (immersiveFullscreen) {
+                        Modifier.fillMaxSize()
+                    } else {
+                        Modifier.weight(1.35f).fillMaxSize()
+                    }
+                    playerSection(playerMod)
                 }
-                listSection(Modifier.weight(1f).fillMaxSize())
+                if (!immersiveFullscreen || activeChannel == null) {
+                    listSection(Modifier.weight(1f).fillMaxSize())
+                }
             }
         } else {
             Column(modifier = Modifier.fillMaxSize()) {
                 if (activeChannel != null) {
-                    playerSection(Modifier.fillMaxWidth().height(240.dp))
+                    val playerMod = if (immersiveFullscreen) {
+                        Modifier.fillMaxSize()
+                    } else {
+                        Modifier.fillMaxWidth().height(240.dp)
+                    }
+                    playerSection(playerMod)
                 }
-                listSection(Modifier.fillMaxWidth().weight(1f))
+                if (!immersiveFullscreen || activeChannel == null) {
+                    listSection(Modifier.fillMaxWidth().weight(1f))
+                }
             }
         }
     }
@@ -1378,6 +1447,7 @@ private fun QuickSearchOrUrlDialog(
         },
         confirmButton = {
             Button(
+                enabled = input.isNotBlank(),
                 onClick = { if (input.isNotBlank()) onSubmit(input) }
             ) {
                 Text("เปิดบนเบราว์เซอร์")
@@ -1408,6 +1478,8 @@ private fun TheaterWebBrowser(
     val carBridge = viewModel.carBridge
     val lifecycleOwner = LocalLifecycleOwner.current
     var webViewInstance by remember { mutableStateOf<WebView?>(null) }
+    var exitHtml5FsAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val isVisibleState = rememberUpdatedState(isVisible)
 
     // Atomic flags so WebViewClient callbacks always read live settings even across threads
     val adBlockFlag = remember { AtomicBoolean(adBlockEnabled) }
@@ -1447,20 +1519,69 @@ private fun TheaterWebBrowser(
     LaunchedEffect(webViewInstance) {
         val wv = webViewInstance ?: return@LaunchedEffect
         carBridge.commands.collect { cmd ->
+            val isWebActive = isVisibleState.value || carBridge.state.value.mode == CarDisplayMode.WEB
             when (cmd) {
                 is CarCommand.OpenUrl -> {
+                    wv.onResume()
                     wv.settings.userAgentString = if (cmd.desktopMode) DESKTOP_UA else MOBILE_UA
                     wv.loadUrl(cmd.url)
                 }
-                CarCommand.WebBack -> if (wv.canGoBack()) wv.goBack()
-                CarCommand.WebForward -> if (wv.canGoForward()) wv.goForward()
-                CarCommand.WebReload -> wv.reload()
-                CarCommand.ToggleWebFullscreen -> {
+                CarCommand.ResumeWeb -> {
+                    wv.onResume()
+                    if (wv.url.isNullOrBlank()) {
+                        wv.loadUrl(carBridge.state.value.currentUrl.ifBlank { initialUrl })
+                    }
+                }
+                CarCommand.ClearWebCache -> {
+                    wv.clearCache(true)
+                    wv.clearHistory()
+                }
+                CarCommand.WebBack -> {
+                    if (!isWebActive) return@collect
+                    val html5Exit = exitHtml5FsAction
+                    if (html5Exit != null) {
+                        html5Exit.invoke()
+                    } else {
+                        wv.evaluateJavascript(
+                            "(function(){ return window.__j5ExitImmersiveFullscreen ? window.__j5ExitImmersiveFullscreen() : false; })()"
+                        ) { res ->
+                            if (res == "true") {
+                                carBridge.updateRuntimeState { it.copy(isWebFullscreen = false) }
+                            } else if (wv.canGoBack()) {
+                                wv.goBack()
+                            }
+                        }
+                    }
+                }
+                CarCommand.WebForward -> {
+                    if (isWebActive && wv.canGoForward()) wv.goForward()
+                }
+                CarCommand.WebReload -> {
+                    if (isWebActive) wv.reload()
+                }
+                CarCommand.TogglePlayPause -> {
+                    if (!isWebActive) return@collect
                     wv.evaluateJavascript(
-                        "(function(){ return window.__j5ToggleImmersiveFullscreen ? window.__j5ToggleImmersiveFullscreen() : false; })()"
+                        "(function(){ var v=document.querySelector('video,audio'); if(!v) return 'none'; if(v.paused){ v.play(); return 'playing'; } else { v.pause(); return 'paused'; } })()"
                     ) { res ->
-                        val active = res == "true"
-                        carBridge.updateRuntimeState { it.copy(isWebFullscreen = active) }
+                        val cleaned = res?.trim('"')
+                        if (cleaned == "playing" || cleaned == "paused") {
+                            carBridge.updateRuntimeState { it.copy(isPlaying = cleaned == "playing") }
+                        }
+                    }
+                }
+                CarCommand.ToggleWebFullscreen -> {
+                    if (!isWebActive) return@collect
+                    val html5Exit = exitHtml5FsAction
+                    if (html5Exit != null) {
+                        html5Exit.invoke()
+                    } else {
+                        wv.evaluateJavascript(
+                            "(function(){ return window.__j5ToggleImmersiveFullscreen ? window.__j5ToggleImmersiveFullscreen() : false; })()"
+                        ) { res ->
+                            val active = res == "true"
+                            carBridge.updateRuntimeState { it.copy(isWebFullscreen = active) }
+                        }
                     }
                 }
                 is CarCommand.SetZoom -> {
@@ -1565,9 +1686,28 @@ private fun TheaterWebBrowser(
                             it.copy(
                                 currentUrl = url ?: it.currentUrl,
                                 isLoading = true,
+                                isWebFullscreen = false,
                                 canGoBack = view?.canGoBack() == true,
                                 errorMessage = null
                             )
+                        }
+                    }
+
+                    override fun onReceivedError(
+                        view: WebView?,
+                        request: WebResourceRequest?,
+                        error: WebResourceError?
+                    ) {
+                        super.onReceivedError(view, request, error)
+                        if (request?.isForMainFrame == true) {
+                            val desc = error?.description?.toString()?.takeIf { it.isNotBlank() } ?: "เครือข่ายขัดข้อง"
+                            carBridge.updateRuntimeState {
+                                it.copy(
+                                    isLoading = false,
+                                    isWebFullscreen = false,
+                                    errorMessage = "โหลดหน้าเว็บไม่สำเร็จ ($desc)"
+                                )
+                            }
                         }
                     }
 
@@ -1599,7 +1739,20 @@ private fun TheaterWebBrowser(
 
                     override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                         super.doUpdateVisitedHistory(view, url, isReload)
-                        val current = url ?: return
+                        if (isReload) return
+                        val current = url?.takeIf {
+                            it.startsWith("http://", ignoreCase = true) ||
+                                it.startsWith("https://", ignoreCase = true)
+                        } ?: return
+                        val isYouTubeNonWatch = current.contains("youtube.com", ignoreCase = true) &&
+                            !current.contains("/watch", ignoreCase = true) &&
+                            !current.contains("/shorts", ignoreCase = true)
+                        if (isYouTubeNonWatch) {
+                            view?.evaluateJavascript(
+                                "window.__j5ExitImmersiveFullscreen && window.__j5ExitImmersiveFullscreen();",
+                                null
+                            )
+                        }
                         val title = view?.title?.takeIf { it.isNotBlank() } ?: current
                         viewModel.recordCarWebHistory(
                             title = title,
@@ -1610,6 +1763,7 @@ private fun TheaterWebBrowser(
                             it.copy(
                                 currentUrl = current,
                                 currentTitle = title,
+                                isWebFullscreen = if (isYouTubeNonWatch) false else it.isWebFullscreen,
                                 canGoBack = view?.canGoBack() == true
                             )
                         }
@@ -1627,6 +1781,7 @@ private fun TheaterWebBrowser(
                     fullscreenVideoHolder.visibility = View.GONE
                     visibility = View.VISIBLE
                     carBridge.updateRuntimeState { it.copy(isWebFullscreen = false) }
+                    exitHtml5FsAction = null
                     onFullscreenExitHookChanged(null)
                 }
 
@@ -1663,7 +1818,9 @@ private fun TheaterWebBrowser(
                         fullscreenVideoHolder.visibility = View.VISIBLE
                         this@apply.visibility = View.GONE
                         carBridge.updateRuntimeState { it.copy(isWebFullscreen = true) }
-                        onFullscreenExitHookChanged { exitHtml5Fullscreen() }
+                        val exitHook = { exitHtml5Fullscreen() }
+                        exitHtml5FsAction = exitHook
+                        onFullscreenExitHookChanged(exitHook)
                     }
 
                     override fun onHideCustomView() {
@@ -1688,6 +1845,7 @@ private fun TheaterWebBrowser(
             }
         },
         onRelease = { root ->
+            exitHtml5FsAction = null
             onFullscreenExitHookChanged(null)
             webViewInstance?.apply {
                 stopLoading()
@@ -1791,7 +1949,7 @@ private fun TheaterM3uPlayer(
             override fun onPlayerError(error: PlaybackException) {
                 val canAutoRetry = autoReconnectState.value &&
                     !isPausedByLifecycle &&
-                    StreamReconnectPolicy.isRetryableErrorCode(error.errorCode, isLocalContentUri)
+                    StreamReconnectPolicy.isRetryable(error, isLocalContentUri)
                 val nextAttempt = retryAttempt + 1
                 val delayMs = if (canAutoRetry) StreamReconnectPolicy.nextDelayMs(nextAttempt) else null
 
@@ -1839,6 +1997,7 @@ private fun TheaterM3uPlayer(
 
     LaunchedEffect(exoPlayer) {
         carBridge.commands.collect { cmd ->
+            if (carBridge.state.value.mode != CarDisplayMode.M3U_PLAYER) return@collect
             when (cmd) {
                 CarCommand.TogglePlayPause -> {
                     if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()

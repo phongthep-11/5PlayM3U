@@ -5,9 +5,4 @@
         <item name="android:navigationBarColor">#06090F</item>
         <item name="android:windowBackground">#06090F</item>
     </style>
-
-    <style name="Theme.J5CarPresentation" parent="android:Theme.Material.NoActionBar.Fullscreen">
-        <item name="android:windowBackground">#000000</item>
-        <item name="android:colorBackground">#000000</item>
-    </style>
 </resources>

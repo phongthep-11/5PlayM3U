@@ -315,8 +315,18 @@ class AppRepository(context: Context) {
         }
     }
 
+    private data class PlaylistMutationSnapshot(
+        val playlists: List<M3uPlaylistSource>,
+        val channels: List<M3uChannel>,
+        val favorites: Set<String>,
+        val recents: List<String>,
+        val settings: AppSettings? = null,
+        val favoritesChanged: Boolean = false,
+        val recentsChanged: Boolean = false
+    )
+
     fun deletePlaylist(playlistId: String) {
-        val (updatedPlaylists, updatedChannels, updatedFavs, updatedRecents) = synchronized(lock) {
+        val snapshot = synchronized(lock) {
             val nextPlaylists = _playlists.value.filterNot { it.id == playlistId }
             val nextChannels = _channels.value.filterNot { it.playlistId == playlistId }
             val remainingIds = nextChannels.map { it.id }.toSet()
@@ -326,16 +336,19 @@ class AppRepository(context: Context) {
             _channels.value = nextChannels
             _favoriteChannelIds.value = nextFavs
             _recentChannelIds.value = nextRecents
-            arrayOf(nextPlaylists, nextChannels, nextFavs, nextRecents)
+            PlaylistMutationSnapshot(
+                playlists = nextPlaylists,
+                channels = nextChannels,
+                favorites = nextFavs,
+                recents = nextRecents,
+                favoritesChanged = true,
+                recentsChanged = true
+            )
         }
-        @Suppress("UNCHECKED_CAST")
-        persistPlaylistsAsync(updatedPlaylists as List<M3uPlaylistSource>)
-        @Suppress("UNCHECKED_CAST")
-        persistChannelsAsync(updatedChannels as List<M3uChannel>)
-        @Suppress("UNCHECKED_CAST")
-        persistStringListAsync(favoritesFile, (updatedFavs as Set<String>).toList(), "favorites")
-        @Suppress("UNCHECKED_CAST")
-        persistStringListAsync(recentChannelsFile, updatedRecents as List<String>, "recent channels")
+        persistPlaylistsAsync(snapshot.playlists)
+        persistChannelsAsync(snapshot.channels)
+        persistStringListAsync(favoritesFile, snapshot.favorites.toList(), "favorites")
+        persistStringListAsync(recentChannelsFile, snapshot.recents, "recent channels")
     }
 
     fun getChannelById(id: String?): M3uChannel? {
@@ -384,20 +397,88 @@ class AppRepository(context: Context) {
             updatedAtMillis = System.currentTimeMillis()
         )
 
-        val (updatedPlaylists, updatedChannels) = synchronized(lock) {
+        val snapshot = synchronized(lock) {
+            val oldPlaylistChannels = _channels.value.filter { it.playlistId == playlistId }
             val otherPlaylists = _playlists.value.filterNot { it.id == playlistId }
             val otherChannels = _channels.value.filterNot { it.playlistId == playlistId }
 
             val nextPlaylists = listOf(playlist) + otherPlaylists
             val nextChannels = parsed + otherChannels
+            val validIds = nextChannels.map { it.id }.toSet()
+
+            // Preserve Favorites / Recents / lastChannelId across playlist refreshes and legacy index-based IDs
+            val idRemap = buildChannelIdRemap(oldPlaylistChannels, parsed)
+            val prevFavs = _favoriteChannelIds.value
+            val prevRecents = _recentChannelIds.value
+            val nextFavs = prevFavs
+                .map { idRemap[it] ?: it }
+                .filter { it in validIds }
+                .toSet()
+            val nextRecents = prevRecents
+                .map { idRemap[it] ?: it }
+                .filter { it in validIds }
+                .distinct()
+                .take(MAX_RECENT_CHANNELS)
+
+            val prevSettings = _settings.value
+            val remappedLastChannel = prevSettings.lastChannelId?.let { idRemap[it] ?: it }
+            val updatedSettings = if (remappedLastChannel != prevSettings.lastChannelId) {
+                prevSettings.copy(lastChannelId = remappedLastChannel?.takeIf { it in validIds })
+            } else {
+                null
+            }
 
             _playlists.value = nextPlaylists
             _channels.value = nextChannels
-            nextPlaylists to nextChannels
+            _favoriteChannelIds.value = nextFavs
+            _recentChannelIds.value = nextRecents
+            if (updatedSettings != null) {
+                _settings.value = updatedSettings
+            }
+
+            PlaylistMutationSnapshot(
+                playlists = nextPlaylists,
+                channels = nextChannels,
+                favorites = nextFavs,
+                recents = nextRecents,
+                settings = updatedSettings,
+                favoritesChanged = nextFavs != prevFavs,
+                recentsChanged = nextRecents != prevRecents
+            )
         }
-        persistPlaylistsAsync(updatedPlaylists)
-        persistChannelsAsync(updatedChannels)
+        persistPlaylistsAsync(snapshot.playlists)
+        persistChannelsAsync(snapshot.channels)
+        if (snapshot.favoritesChanged) {
+            persistStringListAsync(favoritesFile, snapshot.favorites.toList(), "favorites")
+        }
+        if (snapshot.recentsChanged) {
+            persistStringListAsync(recentChannelsFile, snapshot.recents, "recent channels")
+        }
+        snapshot.settings?.let { persistSettingsAsync(it) }
         return Result.success(playlist)
+    }
+
+    private fun buildChannelIdRemap(
+        oldChannels: List<M3uChannel>,
+        newChannels: List<M3uChannel>
+    ): Map<String, String> {
+        if (oldChannels.isEmpty() || newChannels.isEmpty()) return emptyMap()
+        val newById = newChannels.associateBy { it.id }
+        val newByUrl = newChannels.associateBy { it.url }
+        val newByTvgId = newChannels.mapNotNull { ch -> ch.tvgId?.takeIf { it.isNotBlank() }?.let { it to ch } }.toMap()
+        val newByName = newChannels.associateBy { it.name.trim().lowercase() }
+
+        val remap = mutableMapOf<String, String>()
+        for (old in oldChannels) {
+            if (old.id in newById) continue
+            val matched = newByUrl[old.url]
+                ?: old.tvgId?.takeIf { it.isNotBlank() }?.let { newByTvgId[it] }
+                ?: newByName[old.name.trim().lowercase()]
+            if (matched != null && matched.id != old.id) {
+                remap[old.id] = matched.id
+            }
+        }
+        return remap
     }
 
     // ---- Settings ----

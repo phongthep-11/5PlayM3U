@@ -1,8 +1,3 @@
-# Keep Android Auto Car App Library & Media3 Audio Service classes
--keep class androidx.car.app.** { *; }
--keep class com.j5play.m3u.car.** { *; }
--keep class com.j5play.m3u.media.** { *; }
-
 # Keep WebView @JavascriptInterface callbacks (ready for R8 minification)
 -keepattributes JavascriptInterface
 -keepclassmembers class * {
