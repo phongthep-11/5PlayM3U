@@ -20,6 +20,7 @@ class AppRepository(context: Context) {
     private val historyFile = File(storageDir, "history.json")
     private val playlistsFile = File(storageDir, "playlists.json")
     private val channelsFile = File(storageDir, "channels.json")
+    private val localVideosFile = File(storageDir, "local_videos.json")
     private val settingsFile = File(storageDir, "settings.json")
 
     private val lock = Any()
@@ -38,6 +39,9 @@ class AppRepository(context: Context) {
 
     private val _channels = MutableStateFlow<List<M3uChannel>>(emptyList())
     val channels: StateFlow<List<M3uChannel>> = _channels.asStateFlow()
+
+    private val _localVideos = MutableStateFlow<List<LocalVideoItem>>(emptyList())
+    val localVideos: StateFlow<List<LocalVideoItem>> = _localVideos.asStateFlow()
 
     private val _settings = MutableStateFlow(AppSettings())
     val settings: StateFlow<AppSettings> = _settings.asStateFlow()
@@ -70,6 +74,7 @@ class AppRepository(context: Context) {
                 _channels.value = loadedChannels
             }
 
+            _localVideos.value = readLocalVideos()
             _webHistory.value = readHistory()
             _settings.value = readSettings()
         }
@@ -154,6 +159,30 @@ class AppRepository(context: Context) {
             _webHistory.value = emptyList()
         }
         persistHistoryAsync(emptyList())
+    }
+
+    // ---- Local Video Library ----
+
+    fun addLocalVideo(title: String, uriString: String): LocalVideoItem {
+        val cleanTitle = title.trim().ifBlank { "วิดีโอในเครื่อง" }
+        val item = LocalVideoItem(title = cleanTitle, uriString = uriString)
+        val updated = synchronized(lock) {
+            val withoutDuplicate = _localVideos.value.filterNot { it.uriString == uriString }
+            val next = listOf(item) + withoutDuplicate
+            _localVideos.value = next
+            next
+        }
+        persistLocalVideosAsync(updated)
+        return item
+    }
+
+    fun deleteLocalVideo(id: String) {
+        val updated = synchronized(lock) {
+            val next = _localVideos.value.filterNot { it.id == id }
+            _localVideos.value = next
+            next
+        }
+        persistLocalVideosAsync(updated)
     }
 
     // ---- M3U Playlists & Channels ----
@@ -440,6 +469,13 @@ class AppRepository(context: Context) {
         }
     }
 
+    private fun persistLocalVideosAsync(items: List<LocalVideoItem>) {
+        ioExecutor.execute {
+            runCatching { writeLocalVideos(items) }
+                .onFailure { Log.w(TAG, "Failed writing local videos", it) }
+        }
+    }
+
     private fun writeTextAtomic(target: File, content: String) {
         val parent = target.parentFile ?: storageDir
         if (!parent.exists()) parent.mkdirs()
@@ -581,10 +617,14 @@ class AppRepository(context: Context) {
             val aspect = runCatching {
                 VideoAspectMode.valueOf(obj.optString("aspectMode", VideoAspectMode.FIT.name))
             }.getOrDefault(VideoAspectMode.FIT)
+            val uiScale = runCatching {
+                CarUiScale.valueOf(obj.optString("carUiScale", CarUiScale.STANDARD.name))
+            }.getOrDefault(CarUiScale.STANDARD)
 
             AppSettings(
                 homeUrl = obj.optString("homeUrl", "https://m.youtube.com"),
                 webZoomPercent = obj.optInt("webZoomPercent", 120).coerceIn(75, 200),
+                carUiScale = uiScale,
                 defaultDesktopMode = obj.optBoolean("defaultDesktopMode", false),
                 blockPopups = obj.optBoolean("blockPopups", true),
                 adBlockEnabled = obj.optBoolean("adBlockEnabled", true),
@@ -603,6 +643,7 @@ class AppRepository(context: Context) {
         val obj = JSONObject().apply {
             put("homeUrl", s.homeUrl)
             put("webZoomPercent", s.webZoomPercent)
+            put("carUiScale", s.carUiScale.name)
             put("defaultDesktopMode", s.defaultDesktopMode)
             put("blockPopups", s.blockPopups)
             put("adBlockEnabled", s.adBlockEnabled)
@@ -613,6 +654,39 @@ class AppRepository(context: Context) {
             put("aspectMode", s.aspectMode.name)
         }
         writeTextAtomic(settingsFile, obj.toString())
+    }
+
+    private fun readLocalVideos(): List<LocalVideoItem> {
+        if (!localVideosFile.exists()) return emptyList()
+        return try {
+            val arr = JSONArray(localVideosFile.readText())
+            (0 until arr.length()).map { idx ->
+                val obj = arr.getJSONObject(idx)
+                LocalVideoItem(
+                    id = obj.optString("id", UUID.randomUUID().toString()),
+                    title = obj.optString("title", "วิดีโอ"),
+                    uriString = obj.optString("uriString", ""),
+                    addedAtMillis = obj.optLong("addedAtMillis", System.currentTimeMillis())
+                )
+            }.filter { it.uriString.isNotBlank() }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun writeLocalVideos(items: List<LocalVideoItem>) {
+        val arr = JSONArray()
+        items.forEach { item ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", item.id)
+                    put("title", item.title)
+                    put("uriString", item.uriString)
+                    put("addedAtMillis", item.addedAtMillis)
+                }
+            )
+        }
+        writeTextAtomic(localVideosFile, arr.toString())
     }
 
     private fun readHistory(): List<WebHistoryItem> {

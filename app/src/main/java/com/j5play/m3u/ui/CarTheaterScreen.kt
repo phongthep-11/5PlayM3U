@@ -3,7 +3,9 @@ package com.j5play.m3u.ui
 import android.annotation.SuppressLint
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -14,38 +16,57 @@ import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DesktopWindows
+import androidx.compose.material.icons.rounded.FileOpen
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LiveTv
-import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.VideoFile
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -55,11 +76,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -70,10 +92,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -90,10 +117,14 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.j5play.m3u.data.BookmarkItem
 import com.j5play.m3u.data.CarDisplayMode
+import com.j5play.m3u.data.LocalVideoItem
 import com.j5play.m3u.data.M3uChannel
 import com.j5play.m3u.data.VideoAspectMode
+import com.j5play.m3u.data.WebHistoryItem
 import com.j5play.m3u.player.CarCommand
+import com.j5play.m3u.ui.theme.EvAmber
 import com.j5play.m3u.ui.theme.EvBgDeep
 import com.j5play.m3u.ui.theme.EvCyan
 import com.j5play.m3u.ui.theme.EvSurface
@@ -101,22 +132,104 @@ import com.j5play.m3u.ui.theme.EvSurfaceHigh
 import com.j5play.m3u.ui.theme.EvTextSecondary
 import com.j5play.m3u.web.WebAdBlocker
 import java.io.ByteArrayInputStream
+import kotlinx.coroutines.delay
 
-private enum class DrawerSection(val label: String) {
-    BOOKMARKS("เว็บ"),
-    HISTORY("ประวัติ"),
-    CHANNELS("ช่อง M3U")
+private enum class CarHubTab(val title: String) {
+    SERVICES("Services"),
+    VIDEO_LIBRARY("Video Library"),
+    BROWSER("Browser")
 }
 
+private data class StreamingServiceTile(
+    val id: String,
+    val title: String,
+    val url: String,
+    val cardColor: Color,
+    val badgeColor: Color,
+    val icon: ImageVector,
+    val desktopByDefault: Boolean = false
+)
+
+private val featuredServiceTiles = listOf(
+    StreamingServiceTile(
+        id = "svc-youtube",
+        title = "YouTube",
+        url = "https://m.youtube.com",
+        cardColor = Color(0xFF281317),
+        badgeColor = Color(0xFFFF0033),
+        icon = Icons.Rounded.PlayArrow
+    ),
+    StreamingServiceTile(
+        id = "svc-spotify",
+        title = "Spotify",
+        url = "https://open.spotify.com",
+        cardColor = Color(0xFF10281B),
+        badgeColor = Color(0xFF1ED760),
+        icon = Icons.Rounded.MusicNote,
+        desktopByDefault = true
+    ),
+    StreamingServiceTile(
+        id = "svc-ytmusic",
+        title = "YT Music",
+        url = "https://music.youtube.com",
+        cardColor = Color(0xFF28151D),
+        badgeColor = Color(0xFFFF2E55),
+        icon = Icons.Rounded.MusicNote
+    ),
+    StreamingServiceTile(
+        id = "svc-tiktok",
+        title = "TikTok",
+        url = "https://www.tiktok.com",
+        cardColor = Color(0xFF221426),
+        badgeColor = Color(0xFF25F4EE),
+        icon = Icons.Rounded.MusicNote
+    ),
+    StreamingServiceTile(
+        id = "svc-thaipbs",
+        title = "Thai PBS",
+        url = "https://www.thaipbs.or.th/live",
+        cardColor = Color(0xFF291A10),
+        badgeColor = Color(0xFFF97316),
+        icon = Icons.Rounded.LiveTv
+    ),
+    StreamingServiceTile(
+        id = "svc-ch3",
+        title = "3Plus Live",
+        url = "https://ch3plus.com/live",
+        cardColor = Color(0xFF102234),
+        badgeColor = Color(0xFF38BDF8),
+        icon = Icons.Rounded.LiveTv
+    ),
+    StreamingServiceTile(
+        id = "svc-twitch",
+        title = "Twitch",
+        url = "https://m.twitch.tv",
+        cardColor = Color(0xFF1D1432),
+        badgeColor = Color(0xFF9146FF),
+        icon = Icons.Rounded.LiveTv
+    ),
+    StreamingServiceTile(
+        id = "svc-google",
+        title = "Google",
+        url = "https://www.google.com",
+        cardColor = Color(0xFF132033),
+        badgeColor = Color(0xFF60A5FA),
+        icon = Icons.Rounded.Search
+    )
+)
+
 /**
- * Full-screen interactive Car Display Theater UI designed for Android 15/16+ Parked App mode
- * (CAR_LAUNCHER) on wide infotainment displays like JAECOO 5 EV.
- * Supports direct native touchscreen scrolling/tapping on YouTube, full-screen HTML5 video,
- * and full-screen Media3 M3U/IPTV video playback with a collapsible quick drawer.
+ * Car Browser & Video Library UI modeled after JN-PLAY Car Browser:
+ * - 3-tab top pill bar: Services | Video Library | Browser + Search & Immersive Fullscreen buttons
+ * - Persistent WebView with Widevine L3 protected-media permission & third-party cookie persistence
+ * - Car UI Scale (Standard / Large / Extra Large)
+ * - Safety parked reminder on startup
  */
 @Composable
 fun CarTheaterScreen(
     viewModel: MainViewModel,
+    onPickM3uFile: () -> Unit = {},
+    onPickLocalVideo: () -> Unit = {},
     onOpenSettingsUi: () -> Unit
 ) {
     val carState by viewModel.carState.collectAsState()
@@ -124,135 +237,274 @@ fun CarTheaterScreen(
     val bookmarks by viewModel.bookmarks.collectAsState()
     val webHistory by viewModel.webHistory.collectAsState()
     val channels by viewModel.channels.collectAsState()
+    val localVideos by viewModel.localVideos.collectAsState()
 
-    var drawerOpen by remember { mutableStateOf(false) }
-    var drawerSection by remember { mutableStateOf(DrawerSection.BOOKMARKS) }
-    var youtubeSearchInput by remember { mutableStateOf("") }
-    var channelSearchInput by remember { mutableStateOf("") }
+    var activeTab by remember { mutableStateOf(CarHubTab.SERVICES) }
+    var immersiveFullscreen by remember { mutableStateOf(false) }
+    var showSearchDialog by remember { mutableStateOf(false) }
+    var showSafetyBanner by remember { mutableStateOf(true) }
+
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var exitHtml5FullscreenCallback by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    LaunchedEffect(Unit) {
+        delay(5_000L)
+        showSafetyBanner = false
+    }
+
+    // Automatically switch to Browser or Video Library when an external command arrives
+    LaunchedEffect(Unit) {
+        viewModel.carBridge.commands.collect { cmd ->
+            when (cmd) {
+                is CarCommand.OpenUrl -> activeTab = CarHubTab.BROWSER
+                is CarCommand.PlayChannel -> activeTab = CarHubTab.VIDEO_LIBRARY
+                else -> Unit
+            }
+        }
+    }
 
     DisposableEffect(Unit) {
         viewModel.carBridge.updateRuntimeState {
             it.copy(
                 isCarConnected = true,
-                surfaceInfo = "โหมดจอรถเต็มจอ (Parked Theater)"
+                surfaceInfo = "Car Browser (${settings.carUiScale.label})"
             )
         }
         onDispose {
             viewModel.carBridge.updateRuntimeState {
                 it.copy(
                     isCarConnected = false,
-                    surfaceInfo = "ออกจากโหมดจอรถเต็มจอ"
+                    surfaceInfo = "ออกจากโหมด Car Browser"
                 )
             }
         }
     }
 
-    BackHandler(enabled = drawerOpen || exitHtml5FullscreenCallback != null || carState.canGoBack) {
+    BackHandler(
+        enabled = exitHtml5FullscreenCallback != null ||
+            immersiveFullscreen ||
+            (activeTab == CarHubTab.BROWSER && carState.canGoBack) ||
+            activeTab != CarHubTab.SERVICES
+    ) {
         when {
-            drawerOpen -> drawerOpen = false
             exitHtml5FullscreenCallback != null -> exitHtml5FullscreenCallback?.invoke()
-            carState.mode == CarDisplayMode.WEB && webViewRef?.canGoBack() == true -> {
-                webViewRef?.goBack()
-            }
+            immersiveFullscreen -> immersiveFullscreen = false
+            activeTab == CarHubTab.BROWSER && webViewRef?.canGoBack() == true -> webViewRef?.goBack()
+            activeTab != CarHubTab.SERVICES -> activeTab = CarHubTab.SERVICES
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black)
-    ) {
-        if (carState.mode == CarDisplayMode.M3U_PLAYER && carState.currentChannel != null) {
-            TheaterM3uPlayer(
-                channel = carState.currentChannel!!,
-                aspectMode = carState.aspectMode,
-                viewModel = viewModel
-            )
-        } else {
-            TheaterWebBrowser(
-                initialUrl = carState.currentUrl.ifBlank { settings.homeUrl },
-                desktopMode = carState.desktopMode,
-                zoomPercent = carState.webZoomPercent,
-                adBlockEnabled = settings.adBlockEnabled,
-                autoFullscreenVideo = settings.autoFullscreenVideo,
-                blockPopups = settings.blockPopups,
-                viewModel = viewModel,
-                onWebViewReady = { webViewRef = it },
-                onFullscreenExitHookChanged = { exitHtml5FullscreenCallback = it }
-            )
-        }
+    val baseDensity = LocalDensity.current
+    val scaledDensity = remember(baseDensity, settings.carUiScale) {
+        Density(
+            density = baseDensity.density * settings.carUiScale.uiMultiplier,
+            fontScale = baseDensity.fontScale
+        )
+    }
 
-        if (carState.isLoading) {
-            LinearProgressIndicator(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.TopCenter),
-                color = EvCyan
-            )
-        }
+    if (showSearchDialog) {
+        QuickSearchOrUrlDialog(
+            initialText = "",
+            onDismiss = { showSearchDialog = false },
+            onSubmit = { queryOrUrl ->
+                showSearchDialog = false
+                viewModel.sendUrlToCar(queryOrUrl, carState.desktopMode)
+                activeTab = CarHubTab.BROWSER
+            }
+        )
+    }
 
-        // Translucent floating corner quick-pill so 98% of the car display stays unobstructed
-        if (!drawerOpen) {
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(12.dp)
-                    .alpha(0.76f),
-                color = EvBgDeep,
-                shape = RoundedCornerShape(24.dp)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
+    CompositionLocalProvider(LocalDensity provides scaledDensity) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xFF070B12))
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Top Segmented Car Bar (hidden during immersive fullscreen or HTML5 video fullscreen)
+                if (!immersiveFullscreen && exitHtml5FullscreenCallback == null) {
+                    CarSegmentedHeaderBar(
+                        activeTab = activeTab,
+                        onSelectTab = { tab ->
+                            activeTab = tab
+                            if (tab == CarHubTab.BROWSER && carState.mode != CarDisplayMode.WEB) {
+                                viewModel.carBridge.switchToWeb()
+                            }
+                        },
+                        onOpenSearch = { showSearchDialog = true },
+                        onToggleImmersive = { immersiveFullscreen = true },
+                        onOpenSettings = onOpenSettingsUi
+                    )
+
+                    if (activeTab == CarHubTab.BROWSER) {
+                        BrowserCompactToolbar(
+                            currentTitle = carState.currentTitle,
+                            currentUrl = carState.currentUrl,
+                            desktopMode = carState.desktopMode,
+                            canGoBack = carState.canGoBack,
+                            onBack = { viewModel.carBridge.webBack() },
+                            onForward = { viewModel.carBridge.webForward() },
+                            onReload = { viewModel.carBridge.webReload() },
+                            onHome = { viewModel.carBridge.webHome() },
+                            onToggleDesktop = {
+                                viewModel.carBridge.openUrl(carState.currentUrl, !carState.desktopMode)
+                            },
+                            onTapAddressBar = { showSearchDialog = true }
+                        )
+                    }
+
+                    if (carState.isLoading) {
+                        LinearProgressIndicator(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(2.dp),
+                            color = EvCyan
+                        )
+                    }
+                }
+
+                // Content Area: Keep WebView mounted underneath so active YouTube session never reloads!
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
                 ) {
-                    if (carState.mode == CarDisplayMode.WEB) {
+                    // Persistent Browser Layer
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .alpha(if (activeTab == CarHubTab.BROWSER) 1f else 0f)
+                    ) {
+                        TheaterWebBrowser(
+                            initialUrl = carState.currentUrl.ifBlank { settings.homeUrl },
+                            desktopMode = carState.desktopMode,
+                            zoomPercent = carState.webZoomPercent,
+                            adBlockEnabled = settings.adBlockEnabled,
+                            autoFullscreenVideo = settings.autoFullscreenVideo,
+                            blockPopups = settings.blockPopups,
+                            viewModel = viewModel,
+                            onWebViewReady = { webViewRef = it },
+                            onFullscreenExitHookChanged = { hook ->
+                                exitHtml5FullscreenCallback = hook
+                            }
+                        )
+                    }
+
+                    // Services Hub Layer
+                    if (activeTab == CarHubTab.SERVICES) {
+                        ServicesHubPanel(
+                            bookmarks = bookmarks,
+                            webHistory = webHistory,
+                            currentWebTitle = carState.currentTitle,
+                            currentWebUrl = carState.currentUrl,
+                            channelCount = channels.size,
+                            localVideoCount = localVideos.size,
+                            defaultDesktopMode = settings.defaultDesktopMode,
+                            onOpenServiceUrl = { url, title, desktop ->
+                                viewModel.sendUrlToCar(url, desktop, title)
+                                activeTab = CarHubTab.BROWSER
+                            },
+                            onResumeBrowser = {
+                                activeTab = CarHubTab.BROWSER
+                            },
+                            onOpenVideoLibrary = {
+                                activeTab = CarHubTab.VIDEO_LIBRARY
+                            }
+                        )
+                    }
+
+                    // Video Library & M3U Player Layer
+                    if (activeTab == CarHubTab.VIDEO_LIBRARY) {
+                        VideoLibraryPanel(
+                            channels = channels,
+                            localVideos = localVideos,
+                            activeChannel = carState.currentChannel.takeIf { carState.mode == CarDisplayMode.M3U_PLAYER },
+                            isPlaying = carState.isPlaying,
+                            aspectMode = carState.aspectMode,
+                            immersiveFullscreen = immersiveFullscreen,
+                            viewModel = viewModel,
+                            onPickLocalVideo = onPickLocalVideo,
+                            onPickM3uFile = onPickM3uFile,
+                            onPlayChannel = { viewModel.playChannelOnCar(it) },
+                            onPlayLocalVideo = { viewModel.playLocalVideo(it) },
+                            onDeleteLocalVideo = { viewModel.deleteLocalVideo(it) },
+                            onEnterFullscreen = { immersiveFullscreen = true }
+                        )
+                    }
+                }
+            }
+
+            // Floating restore pill when in Immersive Fullscreen mode
+            if (immersiveFullscreen || exitHtml5FullscreenCallback != null) {
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(10.dp)
+                        .alpha(0.68f),
+                    color = EvBgDeep,
+                    shape = RoundedCornerShape(20.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (activeTab == CarHubTab.BROWSER) {
+                            IconButton(
+                                onClick = {
+                                    if (exitHtml5FullscreenCallback != null) {
+                                        exitHtml5FullscreenCallback?.invoke()
+                                    } else {
+                                        viewModel.carBridge.webBack()
+                                    }
+                                },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = "ย้อนกลับ",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
                         IconButton(
                             onClick = {
-                                if (exitHtml5FullscreenCallback != null) {
-                                    exitHtml5FullscreenCallback?.invoke()
-                                } else {
-                                    viewModel.carBridge.webBack()
-                                }
+                                exitHtml5FullscreenCallback?.invoke()
+                                immersiveFullscreen = false
                             },
-                            modifier = Modifier.size(38.dp)
+                            modifier = Modifier.size(36.dp)
                         ) {
                             Icon(
-                                Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = "ย้อนกลับ",
-                                tint = Color.White
-                            )
-                        }
-                    } else {
-                        IconButton(
-                            onClick = { viewModel.carBridge.playNextChannel() },
-                            modifier = Modifier.size(38.dp)
-                        ) {
-                            Icon(
-                                Icons.Rounded.SkipNext,
-                                contentDescription = "ช่องถัดไป",
-                                tint = Color.White
+                                Icons.Rounded.FullscreenExit,
+                                contentDescription = "แสดงแถบเมนู",
+                                tint = EvCyan,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
+                }
+            }
 
+            // Parked Safety Reminder toast banner on initial connect
+            if (showSafetyBanner) {
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(14.dp),
+                    color = Color(0xE6141E30),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
                     Row(
-                        modifier = Modifier
-                            .clickable { drawerOpen = true }
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(
-                            Icons.Rounded.Menu,
-                            contentDescription = "เมนู",
-                            tint = EvCyan,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(Modifier.width(4.dp))
                         Text(
-                            text = "J5",
-                            style = MaterialTheme.typography.labelLarge,
+                            text = "เพื่อความปลอดภัย: กรุณารับชมวิดีโอเฉพาะขณะจอดรถอย่างปลอดภัย (เกียร์ P) เท่านั้น",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = EvAmber
+                        )
+                        Text(
+                            text = "รับทราบ",
+                            modifier = Modifier.clickable { showSafetyBanner = false },
+                            style = MaterialTheme.typography.labelMedium,
                             color = EvCyan,
                             fontWeight = FontWeight.Bold
                         )
@@ -260,347 +512,626 @@ fun CarTheaterScreen(
                 }
             }
         }
+    }
+}
 
-        // Slide-over quick control drawer on the right side of the car display
-        if (drawerOpen) {
+@Composable
+private fun CarSegmentedHeaderBar(
+    activeTab: CarHubTab,
+    onSelectTab: (CarHubTab) -> Unit,
+    onOpenSearch: () -> Unit,
+    onToggleImmersive: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color(0xFF0B101B))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        // 3-Tab Segmented Pill Container matching JN-PLAY Car Browser
+        Surface(
+            modifier = Modifier.weight(1f),
+            color = Color(0xFF171F2E),
+            shape = RoundedCornerShape(24.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(3.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CarHubTab.entries.forEach { tab ->
+                    val selected = tab == activeTab
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(if (selected) Color(0xFF2E3A52) else Color.Transparent)
+                            .clickable { onSelectTab(tab) }
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = tab.title,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) Color.White else EvTextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+
+        // Right-side Quick Icons: Search, Fullscreen, Settings
+        Surface(
+            color = Color(0xFF171F2E),
+            shape = RoundedCornerShape(20.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onOpenSearch, modifier = Modifier.size(38.dp)) {
+                    Icon(
+                        Icons.Rounded.Search,
+                        contentDescription = "ค้นหา",
+                        tint = Color.White,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+                IconButton(onClick = onToggleImmersive, modifier = Modifier.size(38.dp)) {
+                    Icon(
+                        Icons.Rounded.Fullscreen,
+                        contentDescription = "เต็มจอ",
+                        tint = EvCyan,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                IconButton(onClick = onOpenSettings, modifier = Modifier.size(38.dp)) {
+                    Icon(
+                        Icons.Rounded.Settings,
+                        contentDescription = "ตั้งค่า",
+                        tint = EvTextSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BrowserCompactToolbar(
+    currentTitle: String,
+    currentUrl: String,
+    desktopMode: Boolean,
+    canGoBack: Boolean,
+    onBack: () -> Unit,
+    onForward: () -> Unit,
+    onReload: () -> Unit,
+    onHome: () -> Unit,
+    onToggleDesktop: () -> Unit,
+    onTapAddressBar: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color(0xFF0F1624))
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        IconButton(onClick = onBack, enabled = canGoBack, modifier = Modifier.size(34.dp)) {
+            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "กลับ", modifier = Modifier.size(18.dp))
+        }
+        IconButton(onClick = onForward, modifier = Modifier.size(34.dp)) {
+            Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "ถัดไป", modifier = Modifier.size(18.dp))
+        }
+        IconButton(onClick = onReload, modifier = Modifier.size(34.dp)) {
+            Icon(Icons.Rounded.Refresh, contentDescription = "รีโหลด", modifier = Modifier.size(18.dp))
+        }
+        IconButton(onClick = onHome, modifier = Modifier.size(34.dp)) {
+            Icon(Icons.Rounded.Home, contentDescription = "หน้าแรก", modifier = Modifier.size(18.dp))
+        }
+
+        Surface(
+            modifier = Modifier
+                .weight(1f)
+                .clickable { onTapAddressBar() },
+            color = Color(0xFF1A2438),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    Icons.Rounded.Language,
+                    contentDescription = null,
+                    tint = EvCyan,
+                    modifier = Modifier.size(15.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = currentTitle.ifBlank { currentUrl },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        IconButton(onClick = onToggleDesktop, modifier = Modifier.size(34.dp)) {
+            Icon(
+                imageVector = if (desktopMode) Icons.Rounded.DesktopWindows else Icons.Rounded.PhoneAndroid,
+                contentDescription = "สลับ Desktop/Mobile",
+                tint = if (desktopMode) EvCyan else EvTextSecondary,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ServicesHubPanel(
+    bookmarks: List<BookmarkItem>,
+    webHistory: List<WebHistoryItem>,
+    currentWebTitle: String,
+    currentWebUrl: String,
+    channelCount: Int,
+    localVideoCount: Int,
+    defaultDesktopMode: Boolean,
+    onOpenServiceUrl: (url: String, title: String, desktop: Boolean) -> Unit,
+    onResumeBrowser: () -> Unit,
+    onOpenVideoLibrary: () -> Unit
+) {
+    val presetUrls = remember {
+        featuredServiceTiles.map { it.url.lowercase().trimEnd('/') }.toSet()
+    }
+    val customBookmarks = remember(bookmarks) {
+        bookmarks.filterNot { it.url.lowercase().trimEnd('/') in presetUrls }
+    }
+
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(minSize = 140.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF070B12)),
+        contentPadding = PaddingValues(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        items(featuredServiceTiles, key = { it.id }) { tile ->
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.45f))
-                    .clickable { drawerOpen = false }
-            )
-
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .fillMaxHeight()
-                    .width(390.dp)
-                    .clickable(enabled = false) {},
-                color = EvBgDeep
+                    .height(92.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(tile.cardColor)
+                    .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
+                    .clickable {
+                        onOpenServiceUrl(
+                            tile.url,
+                            tile.title,
+                            tile.desktopByDefault || defaultDesktopMode
+                        )
+                    }
+                    .padding(12.dp),
+                contentAlignment = Alignment.Center
             ) {
                 Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(tile.badgeColor),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = tile.icon,
+                            contentDescription = tile.title,
+                            tint = Color.Black,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = tile.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+        }
+
+        items(customBookmarks, key = { "cust-${it.id}" }) { bm ->
+            Box(
+                modifier = Modifier
+                    .height(92.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(EvSurface)
+                    .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(16.dp))
+                    .clickable { onOpenServiceUrl(bm.url, bm.title, bm.desktopMode) }
+                    .padding(12.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(EvSurfaceHigh),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Rounded.Language,
+                            contentDescription = null,
+                            tint = EvCyan,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = bm.title,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+
+        // Full-width "Video Library / M3U Playlists" Banner Card matching shot_1.jpg
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpenVideoLibrary() },
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF141D2E)),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Row(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Rounded.Folder,
+                        contentDescription = null,
+                        tint = EvCyan,
+                        modifier = Modifier.size(28.dp)
+                    )
+                    Spacer(Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "คลังวิดีโอและเพลย์ลิสต์ M3U (Video Library)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                        Text(
+                            text = "ช่องทีวี M3U $channelCount ช่อง • วิดีโอในเครื่อง $localVideoCount ไฟล์",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = EvTextSecondary
+                        )
+                    }
+                    Icon(
+                        Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = EvTextSecondary
+                    )
+                }
+            }
+        }
+
+        // Full-width "Resume Browser" Card
+        if (currentWebUrl.isNotBlank()) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onResumeBrowser() },
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF121A28)),
+                    shape = RoundedCornerShape(16.dp)
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Icon(
+                            Icons.Rounded.History,
+                            contentDescription = null,
+                            tint = EvAmber,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Spacer(Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "J5PlayM3U • จอรถเต็มจอ",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = EvCyan
+                                text = "เปิดหน้าเว็บล่าสุดต่อ: ${currentWebTitle.ifBlank { currentWebUrl }}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "สำหรับใช้งานขณะจอดรถ / ชาร์จไฟเท่านั้น",
+                                text = currentWebUrl,
                                 style = MaterialTheme.typography.labelSmall,
+                                color = EvTextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(
+                            Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = EvTextSecondary
+                        )
+                    }
+                }
+            }
+        }
+
+        // Quick Recent History Chips
+        if (webHistory.isNotEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    webHistory.take(8).forEach { hist ->
+                        FilterChip(
+                            selected = false,
+                            onClick = { onOpenServiceUrl(hist.url, hist.title, hist.desktopMode) },
+                            label = {
+                                Text(
+                                    text = hist.title,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VideoLibraryPanel(
+    channels: List<M3uChannel>,
+    localVideos: List<LocalVideoItem>,
+    activeChannel: M3uChannel?,
+    isPlaying: Boolean,
+    aspectMode: VideoAspectMode,
+    immersiveFullscreen: Boolean,
+    viewModel: MainViewModel,
+    onPickLocalVideo: () -> Unit,
+    onPickM3uFile: () -> Unit,
+    onPlayChannel: (M3uChannel) -> Unit,
+    onPlayLocalVideo: (LocalVideoItem) -> Unit,
+    onDeleteLocalVideo: (String) -> Unit,
+    onEnterFullscreen: () -> Unit
+) {
+    var showLocalOnly by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+
+    if (immersiveFullscreen && activeChannel != null) {
+        TheaterM3uPlayer(
+            channel = activeChannel,
+            aspectMode = aspectMode,
+            viewModel = viewModel
+        )
+        return
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF070B12))
+    ) {
+        // Left / Main Video Player Pane when a channel or local video is selected
+        if (activeChannel != null) {
+            Column(
+                modifier = Modifier
+                    .weight(1.35f)
+                    .fillMaxSize()
+                    .background(Color.Black)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                ) {
+                    TheaterM3uPlayer(
+                        channel = activeChannel,
+                        aspectMode = aspectMode,
+                        viewModel = viewModel
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(EvSurface)
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = activeChannel.name,
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = EvCyan,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    IconButton(onClick = { viewModel.carBridge.playPreviousChannel() }, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Rounded.SkipPrevious, contentDescription = "ก่อนหน้า")
+                    }
+                    IconButton(onClick = { viewModel.carBridge.togglePlayPause() }, modifier = Modifier.size(34.dp)) {
+                        Icon(if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, contentDescription = "เล่น/หยุด")
+                    }
+                    IconButton(onClick = { viewModel.carBridge.playNextChannel() }, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Rounded.SkipNext, contentDescription = "ถัดไป")
+                    }
+                    IconButton(onClick = { viewModel.carBridge.cycleAspectMode() }, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Rounded.AspectRatio, contentDescription = "สัดส่วนภาพ")
+                    }
+                    IconButton(onClick = onEnterFullscreen, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Rounded.Fullscreen, contentDescription = "เต็มจอ", tint = EvCyan)
+                    }
+                }
+            }
+        }
+
+        // Right / List Selector Pane
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxSize()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FilterChip(
+                    selected = !showLocalOnly,
+                    onClick = { showLocalOnly = false },
+                    label = { Text("ช่อง M3U (${channels.size})") }
+                )
+                FilterChip(
+                    selected = showLocalOnly,
+                    onClick = { showLocalOnly = true },
+                    label = { Text("วิดีโอในเครื่อง (${localVideos.size})") }
+                )
+                Spacer(Modifier.weight(1f))
+                FilledTonalButton(
+                    onClick = if (showLocalOnly) onPickLocalVideo else onPickM3uFile,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    Icon(
+                        if (showLocalOnly) Icons.Rounded.VideoFile else Icons.Rounded.FileOpen,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(if (showLocalOnly) "+ วิดีโอ" else "+ .m3u")
+                }
+            }
+
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("ค้นหาในคลัง...") },
+                singleLine = true
+            )
+
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (showLocalOnly) {
+                    if (localVideos.isEmpty()) {
+                        item {
+                            Text(
+                                text = "ยังไม่มีวิดีโอที่นำเข้า กด '+ วิดีโอ' เพื่อเลือกไฟล์ MP4/MKV จากในเครื่อง",
+                                modifier = Modifier.padding(12.dp),
+                                style = MaterialTheme.typography.bodySmall,
                                 color = EvTextSecondary
                             )
                         }
-                        IconButton(onClick = onOpenSettingsUi) {
-                            Icon(Icons.Rounded.Settings, contentDescription = "ตั้งค่าเต็มรูปแบบ", tint = EvCyan)
-                        }
-                        IconButton(onClick = { drawerOpen = false }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "ปิดเมนู")
-                        }
-                    }
-
-                    // Mode Switcher: YouTube/Web <-> M3U TV
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        val isWeb = carState.mode == CarDisplayMode.WEB
-                        if (isWeb) {
-                            Button(
-                                onClick = { viewModel.carBridge.switchToWeb() },
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(Icons.Rounded.Language, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("YouTube / เว็บ")
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    viewModel.carBridge.switchToM3uOrFirst()
-                                    drawerSection = DrawerSection.CHANNELS
-                                },
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(Icons.Rounded.LiveTv, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("ทีวี M3U")
-                            }
-                        } else {
-                            OutlinedButton(
-                                onClick = {
-                                    viewModel.carBridge.switchToWeb()
-                                    drawerSection = DrawerSection.BOOKMARKS
-                                },
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(Icons.Rounded.Language, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("YouTube / เว็บ")
-                            }
-                            Button(
-                                onClick = { viewModel.carBridge.switchToM3uOrFirst() },
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(Icons.Rounded.LiveTv, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("ทีวี M3U")
-                            }
-                        }
-                    }
-
-                    // Quick Action Strip depending on active mode
-                    if (carState.mode == CarDisplayMode.WEB) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            OutlinedTextField(
-                                value = youtubeSearchInput,
-                                onValueChange = { youtubeSearchInput = it },
-                                modifier = Modifier.weight(1f),
-                                label = { Text("ค้นหา YouTube / URL") },
-                                singleLine = true
-                            )
-                            Button(
-                                onClick = {
-                                    if (youtubeSearchInput.isNotBlank()) {
-                                        viewModel.sendUrlToCar(youtubeSearchInput, carState.desktopMode)
-                                        drawerOpen = false
-                                    }
-                                }
-                            ) {
-                                Icon(Icons.Rounded.Search, contentDescription = "ค้นหา")
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            FilledTonalButton(
-                                onClick = {
-                                    viewModel.carBridge.webBack()
-                                    drawerOpen = false
-                                },
-                                modifier = Modifier.weight(1f),
-                                contentPadding = PaddingValues(0.dp)
-                            ) {
-                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "กลับ")
-                            }
-                            FilledTonalButton(
-                                onClick = {
-                                    viewModel.carBridge.webReload()
-                                    drawerOpen = false
-                                },
-                                modifier = Modifier.weight(1f),
-                                contentPadding = PaddingValues(0.dp)
-                            ) {
-                                Icon(Icons.Rounded.Refresh, contentDescription = "รีโหลด")
-                            }
-                            FilledTonalButton(
-                                onClick = {
-                                    viewModel.carBridge.webHome()
-                                    drawerOpen = false
-                                },
-                                modifier = Modifier.weight(1f),
-                                contentPadding = PaddingValues(0.dp)
-                            ) {
-                                Icon(Icons.Rounded.Home, contentDescription = "หน้าแรก")
-                            }
-                            FilledTonalButton(
-                                onClick = {
-                                    viewModel.carBridge.toggleWebFullscreen()
-                                    drawerOpen = false
-                                },
-                                modifier = Modifier.weight(1f),
-                                contentPadding = PaddingValues(0.dp)
-                            ) {
-                                Icon(Icons.Rounded.Fullscreen, contentDescription = "เต็มจอ")
-                            }
-                        }
                     } else {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        val filteredVideos = localVideos.filter {
+                            searchQuery.isBlank() || it.title.contains(searchQuery, ignoreCase = true)
+                        }
+                        items(filteredVideos, key = { "lv-${it.id}" }) { vid ->
+                            Card(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onPlayLocalVideo(vid) },
+                                colors = CardDefaults.cardColors(containerColor = EvSurface),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Rounded.VideoFile, contentDescription = null, tint = EvCyan)
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(
+                                        text = vid.title,
+                                        modifier = Modifier.weight(1f),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    IconButton(
+                                        onClick = { onDeleteLocalVideo(vid.id) },
+                                        modifier = Modifier.size(30.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Delete, contentDescription = "ลบ", tint = EvTextSecondary)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    val filteredChannels = channels.filter {
+                        searchQuery.isBlank() ||
+                            it.name.contains(searchQuery, ignoreCase = true) ||
+                            it.group.contains(searchQuery, ignoreCase = true)
+                    }
+                    items(filteredChannels, key = { "ch-${it.id}" }) { ch ->
+                        val isSelected = activeChannel?.id == ch.id
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onPlayChannel(ch) },
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (isSelected) EvSurfaceHigh else EvSurface
+                            ),
+                            shape = RoundedCornerShape(12.dp)
                         ) {
-                            FilledTonalButton(
-                                onClick = { viewModel.carBridge.playPreviousChannel() },
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(Icons.Rounded.SkipPrevious, contentDescription = "ก่อนหน้า")
-                            }
-                            Button(
-                                onClick = { viewModel.carBridge.togglePlayPause() },
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(
-                                    if (carState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    contentDescription = "เล่น/หยุด"
+                            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                                Text(
+                                    text = ch.name,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isSelected) EvCyan else Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                            }
-                            FilledTonalButton(
-                                onClick = { viewModel.carBridge.playNextChannel() },
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(Icons.Rounded.SkipNext, contentDescription = "ถัดไป")
-                            }
-                            FilledTonalButton(
-                                onClick = { viewModel.carBridge.cycleAspectMode() },
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(Icons.Rounded.AspectRatio, contentDescription = "สัดส่วนภาพ")
-                            }
-                        }
-                    }
-
-                    // Drawer Content Selector Chips
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        DrawerSection.entries.forEach { sec ->
-                            FilterChip(
-                                selected = drawerSection == sec,
-                                onClick = { drawerSection = sec },
-                                label = { Text(sec.label) }
-                            )
-                        }
-                    }
-
-                    if (drawerSection == DrawerSection.CHANNELS) {
-                        OutlinedTextField(
-                            value = channelSearchInput,
-                            onValueChange = { channelSearchInput = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            label = { Text("ค้นหาช่อง (${channels.size})") },
-                            singleLine = true
-                        )
-                    }
-
-                    val filteredChannels = remember(channels, channelSearchInput) {
-                        if (channelSearchInput.isBlank()) channels
-                        else channels.filter {
-                            it.name.contains(channelSearchInput, ignoreCase = true) ||
-                                it.group.contains(channelSearchInput, ignoreCase = true)
-                        }
-                    }
-
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        when (drawerSection) {
-                            DrawerSection.BOOKMARKS -> {
-                                items(bookmarks, key = { "car-bm-${it.id}" }) { bm ->
-                                    Card(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable {
-                                                viewModel.sendUrlToCar(bm.url, bm.desktopMode, bm.title)
-                                                drawerOpen = false
-                                            },
-                                        colors = CardDefaults.cardColors(containerColor = EvSurface),
-                                        shape = RoundedCornerShape(12.dp)
-                                    ) {
-                                        Column(modifier = Modifier.padding(12.dp)) {
-                                            Text(
-                                                text = bm.title,
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.SemiBold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                text = bm.url,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = EvTextSecondary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            DrawerSection.HISTORY -> {
-                                items(webHistory, key = { "car-hist-${it.id}" }) { hist ->
-                                    Card(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable {
-                                                viewModel.sendUrlToCar(hist.url, hist.desktopMode, hist.title)
-                                                drawerOpen = false
-                                            },
-                                        colors = CardDefaults.cardColors(containerColor = EvSurface),
-                                        shape = RoundedCornerShape(12.dp)
-                                    ) {
-                                        Column(modifier = Modifier.padding(12.dp)) {
-                                            Text(
-                                                text = hist.title,
-                                                style = MaterialTheme.typography.titleSmall,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                text = hist.url,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = EvTextSecondary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            DrawerSection.CHANNELS -> {
-                                items(filteredChannels, key = { "car-ch-${it.id}" }) { ch ->
-                                    val active = ch.id == carState.currentChannel?.id
-                                    Card(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable {
-                                                viewModel.playChannelOnCar(ch)
-                                                drawerOpen = false
-                                            },
-                                        colors = CardDefaults.cardColors(
-                                            containerColor = if (active) EvSurfaceHigh else EvSurface
-                                        ),
-                                        shape = RoundedCornerShape(12.dp)
-                                    ) {
-                                        Column(modifier = Modifier.padding(12.dp)) {
-                                            Text(
-                                                text = ch.name,
-                                                style = MaterialTheme.typography.titleSmall,
-                                                color = if (active) EvCyan else Color.White,
-                                                fontWeight = FontWeight.SemiBold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                text = ch.group,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = EvTextSecondary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                }
+                                Text(
+                                    text = ch.group,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = EvTextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }
@@ -608,6 +1139,41 @@ fun CarTheaterScreen(
             }
         }
     }
+}
+
+@Composable
+private fun QuickSearchOrUrlDialog(
+    initialText: String,
+    onDismiss: () -> Unit,
+    onSubmit: (String) -> Unit
+) {
+    var input by remember { mutableStateOf(initialText) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("ค้นหา YouTube หรือเปิดเว็บไซต์") },
+        text = {
+            OutlinedTextField(
+                value = input,
+                onValueChange = { input = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("พิมพ์ชื่อคลิป YouTube หรือ URL (เช่น youtube.com)") },
+                singleLine = true
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = { if (input.isNotBlank()) onSubmit(input) }
+            ) {
+                Text("เปิดบนเบราว์เซอร์")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("ยกเลิก")
+            }
+        }
+    )
 }
 
 @SuppressLint("SetJavaScriptEnabled")
@@ -686,6 +1252,9 @@ private fun TheaterWebBrowser(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT
                 )
+                CookieManager.getInstance().setAcceptCookie(true)
+                CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+
                 settings.apply {
                     javaScriptEnabled = true
                     domStorageEnabled = true
@@ -747,6 +1316,7 @@ private fun TheaterWebBrowser(
                     }
 
                     override fun onPageFinished(view: WebView?, url: String?) {
+                        CookieManager.getInstance().flush()
                         val finalUrl = url ?: initialUrl
                         val title = view?.title?.takeIf { it.isNotBlank() } ?: finalUrl
                         view?.evaluateJavascript(
@@ -795,6 +1365,19 @@ private fun TheaterWebBrowser(
                 }
 
                 webChromeClient = object : WebChromeClient() {
+                    override fun onPermissionRequest(request: PermissionRequest?) {
+                        val req = request ?: return
+                        // Grant HTML5 Encrypted Media Extensions (Widevine L3) so EME web players work
+                        val protectedMedia = req.resources.filter {
+                            it == PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID
+                        }
+                        if (protectedMedia.isNotEmpty()) {
+                            req.grant(protectedMedia.toTypedArray())
+                        } else {
+                            req.deny()
+                        }
+                    }
+
                     override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
                         if (customView != null) {
                             callback?.onCustomViewHidden()
@@ -858,56 +1441,60 @@ private fun TheaterM3uPlayer(
     var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
 
     val exoPlayer = remember(channel.id) {
-        val headers = mutableMapOf<String, String>()
-        channel.referrer?.let { headers["Referer"] = it }
-
-        val httpFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent(channel.userAgent ?: "Mozilla/5.0 (Linux; Android 16) J5PlayM3U/1.3")
-            .setAllowCrossProtocolRedirects(true)
-            .apply {
-                if (headers.isNotEmpty()) setDefaultRequestProperties(headers)
-            }
+        val isLocalContentUri = channel.url.startsWith("content://", ignoreCase = true) ||
+            channel.url.startsWith("file://", ignoreCase = true)
 
         val audioAttrs = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
             .build()
 
-        ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
+        val builder = ExoPlayer.Builder(context)
             .setWakeMode(C.WAKE_MODE_NETWORK)
-            .build()
-            .apply {
-                setAudioAttributes(audioAttrs, true)
-                setHandleAudioBecomingNoisy(true)
-                addListener(object : Player.Listener {
-                    override fun onPlaybackStateChanged(playbackState: Int) {
-                        carBridge.updateRuntimeState {
-                            it.copy(
-                                isLoading = playbackState == Player.STATE_BUFFERING,
-                                errorMessage = if (playbackState == Player.STATE_READY) null else it.errorMessage
-                            )
-                        }
-                    }
 
-                    override fun onIsPlayingChanged(isPlaying: Boolean) {
-                        carBridge.updateRuntimeState { it.copy(isPlaying = isPlaying) }
-                    }
+        if (!isLocalContentUri) {
+            val headers = mutableMapOf<String, String>()
+            channel.referrer?.let { headers["Referer"] = it }
+            val httpFactory = DefaultHttpDataSource.Factory()
+                .setUserAgent(channel.userAgent ?: "Mozilla/5.0 (Linux; Android 16) J5PlayM3U/2.0")
+                .setAllowCrossProtocolRedirects(true)
+                .apply {
+                    if (headers.isNotEmpty()) setDefaultRequestProperties(headers)
+                }
+            builder.setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
+        }
 
-                    override fun onPlayerError(error: PlaybackException) {
-                        carBridge.updateRuntimeState {
-                            it.copy(
-                                isLoading = false,
-                                isPlaying = false,
-                                errorMessage = "เล่นช่อง ${channel.name} ไม่ได้ (${error.errorCodeName})"
-                            )
-                        }
+        builder.build().apply {
+            setAudioAttributes(audioAttrs, true)
+            setHandleAudioBecomingNoisy(true)
+            addListener(object : Player.Listener {
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    carBridge.updateRuntimeState {
+                        it.copy(
+                            isLoading = playbackState == Player.STATE_BUFFERING,
+                            errorMessage = if (playbackState == Player.STATE_READY) null else it.errorMessage
+                        )
                     }
-                })
-                setMediaItem(MediaItem.fromUri(channel.url))
-                prepare()
-                playWhenReady = true
-            }
+                }
+
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    carBridge.updateRuntimeState { it.copy(isPlaying = isPlaying) }
+                }
+
+                override fun onPlayerError(error: PlaybackException) {
+                    carBridge.updateRuntimeState {
+                        it.copy(
+                            isLoading = false,
+                            isPlaying = false,
+                            errorMessage = "เล่น ${channel.name} ไม่ได้ (${error.errorCodeName})"
+                        )
+                    }
+                }
+            })
+            setMediaItem(MediaItem.fromUri(channel.url))
+            prepare()
+            playWhenReady = true
+        }
     }
 
     LaunchedEffect(exoPlayer) {

@@ -19,6 +19,23 @@ enum class VideoAspectMode(val labelTh: String) {
     }
 }
 
+enum class CarUiScale(
+    val label: String,
+    val uiMultiplier: Float,
+    val defaultWebZoom: Int
+) {
+    STANDARD("Standard", 1.0f, 105),
+    LARGE("Large", 1.14f, 125),
+    EXTRA_LARGE("Extra Large", 1.28f, 145)
+}
+
+data class LocalVideoItem(
+    val id: String = UUID.randomUUID().toString(),
+    val title: String,
+    val uriString: String,
+    val addedAtMillis: Long = System.currentTimeMillis()
+)
+
 data class BookmarkItem(
     val id: String = UUID.randomUUID().toString(),
     val title: String,
@@ -59,6 +76,7 @@ data class M3uChannel(
 data class AppSettings(
     val homeUrl: String = "https://m.youtube.com",
     val webZoomPercent: Int = 120,
+    val carUiScale: CarUiScale = CarUiScale.STANDARD,
     val defaultDesktopMode: Boolean = false,
     val blockPopups: Boolean = true,
     val adBlockEnabled: Boolean = true,

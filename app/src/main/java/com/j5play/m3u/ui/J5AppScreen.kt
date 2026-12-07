@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -53,6 +54,7 @@ import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.VideoFile
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.AlertDialog
@@ -102,6 +104,8 @@ import com.j5play.m3u.data.AppSettings
 import com.j5play.m3u.data.BookmarkItem
 import com.j5play.m3u.data.CarDisplayMode
 import com.j5play.m3u.data.CarRuntimeState
+import com.j5play.m3u.data.CarUiScale
+import com.j5play.m3u.data.LocalVideoItem
 import com.j5play.m3u.data.M3uChannel
 import com.j5play.m3u.data.M3uPlaylistSource
 import com.j5play.m3u.data.WebHistoryItem
@@ -128,12 +132,14 @@ private enum class AppTab(val label: String) {
 fun J5AppScreen(
     viewModel: MainViewModel,
     onEnterTheaterMode: () -> Unit = {},
-    onPickM3uFile: () -> Unit
+    onPickM3uFile: () -> Unit,
+    onPickLocalVideo: () -> Unit = {}
 ) {
     val bookmarks by viewModel.bookmarks.collectAsState()
     val webHistory by viewModel.webHistory.collectAsState()
     val playlists by viewModel.playlists.collectAsState()
     val channels by viewModel.channels.collectAsState()
+    val localVideos by viewModel.localVideos.collectAsState()
     val settings by viewModel.settings.collectAsState()
     val carState by viewModel.carState.collectAsState()
     val isBusy by viewModel.isBusy.collectAsState()
@@ -213,7 +219,7 @@ fun J5AppScreen(
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(Modifier.width(4.dp))
-                            Text("จอรถเต็มจอ", style = MaterialTheme.typography.labelMedium)
+                            Text("Car Browser", style = MaterialTheme.typography.labelMedium)
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = EvSurface)
@@ -299,14 +305,21 @@ fun J5AppScreen(
                     AppTab.M3U -> M3uPlaylistsTab(
                         playlists = playlists,
                         channels = channels,
+                        localVideos = localVideos,
                         activeChannelId = carState.currentChannel?.id,
                         onPickFile = onPickM3uFile,
+                        onPickLocalVideo = onPickLocalVideo,
                         onImportUrl = { name, url -> viewModel.importM3uFromUrl(name, url) },
                         onAddSingle = { name, url, group -> viewModel.addSingleChannel(name, url, group) },
                         onRefreshPlaylist = { viewModel.refreshPlaylist(it) },
                         onDeletePlaylist = { viewModel.deletePlaylist(it) },
                         onPlayChannelOnCar = { viewModel.playChannelOnCar(it) },
-                        onPreviewChannel = { viewModel.openChannelPreview(it) }
+                        onPreviewChannel = { viewModel.openChannelPreview(it) },
+                        onPlayLocalVideo = {
+                            viewModel.playLocalVideo(it)
+                            onEnterTheaterMode()
+                        },
+                        onDeleteLocalVideo = { viewModel.deleteLocalVideo(it) }
                     )
 
                     AppTab.REMOTE -> CarRemoteTab(
@@ -337,11 +350,13 @@ fun J5AppScreen(
                         onDownloadUpdate = { viewModel.downloadAndInstallUpdate(it) },
                         onInstallReady = { viewModel.installUpdateFile(it) },
                         onSaveHomeUrl = { viewModel.updateHomeUrl(it) },
+                        onCarUiScaleChanged = { viewModel.updateCarUiScale(it) },
                         onZoomChanged = { viewModel.updateDefaultZoom(it) },
                         onDesktopChanged = { viewModel.updateDefaultDesktopMode(it) },
                         onBlockPopupsChanged = { viewModel.updateBlockPopups(it) },
                         onAdBlockChanged = { viewModel.updateAdBlockEnabled(it) },
                         onAutoFullscreenChanged = { viewModel.updateAutoFullscreenVideo(it) },
+                        onClearWebsiteData = { viewModel.clearWebsiteDataAndCache() },
                         onNotify = { viewModel.showToastMessage(it) }
                     )
                 }
@@ -826,14 +841,18 @@ private fun AddBookmarkDialog(
 private fun M3uPlaylistsTab(
     playlists: List<M3uPlaylistSource>,
     channels: List<M3uChannel>,
+    localVideos: List<LocalVideoItem>,
     activeChannelId: String?,
     onPickFile: () -> Unit,
+    onPickLocalVideo: () -> Unit,
     onImportUrl: (name: String, url: String) -> Unit,
     onAddSingle: (name: String, url: String, group: String) -> Unit,
     onRefreshPlaylist: (String) -> Unit,
     onDeletePlaylist: (String) -> Unit,
     onPlayChannelOnCar: (M3uChannel) -> Unit,
-    onPreviewChannel: (M3uChannel) -> Unit
+    onPreviewChannel: (M3uChannel) -> Unit,
+    onPlayLocalVideo: (LocalVideoItem) -> Unit,
+    onDeleteLocalVideo: (String) -> Unit
 ) {
     var showImportUrlDialog by remember { mutableStateOf(false) }
     var showAddSingleDialog by remember { mutableStateOf(false) }
@@ -925,6 +944,53 @@ private fun M3uPlaylistsTab(
                         Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("เพิ่มช่องสตรีมเดี่ยว (.m3u8 / HTTP)")
+                    }
+                    OutlinedButton(
+                        onClick = onPickLocalVideo,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.VideoFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("นำเข้าไฟล์วิดีโอจากเครื่อง (MP4 / MKV)")
+                    }
+                }
+            }
+        }
+
+        if (localVideos.isNotEmpty()) {
+            item {
+                Text(
+                    text = "คลังวิดีโอในเครื่อง (${localVideos.size})",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = EvTextSecondary
+                )
+            }
+            items(localVideos, key = { "localvid-${it.id}" }) { vid ->
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = EvSurface),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.VideoFile, contentDescription = null, tint = EvCyan)
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = vid.title,
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        IconButton(onClick = { onPlayLocalVideo(vid) }) {
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = "เล่น", tint = EvEmerald)
+                        }
+                        IconButton(onClick = { onDeleteLocalVideo(vid.id) }) {
+                            Icon(Icons.Rounded.Delete, contentDescription = "ลบ", tint = EvTextSecondary)
+                        }
                     }
                 }
             }
@@ -1346,11 +1412,13 @@ private fun SettingsAndGuideTab(
     onDownloadUpdate: (ReleaseUpdateInfo) -> Unit,
     onInstallReady: (java.io.File) -> Unit,
     onSaveHomeUrl: (String) -> Unit,
+    onCarUiScaleChanged: (CarUiScale) -> Unit,
     onZoomChanged: (Int) -> Unit,
     onDesktopChanged: (Boolean) -> Unit,
     onBlockPopupsChanged: (Boolean) -> Unit,
     onAdBlockChanged: (Boolean) -> Unit,
     onAutoFullscreenChanged: (Boolean) -> Unit,
+    onClearWebsiteData: () -> Unit,
     onNotify: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -1462,7 +1530,50 @@ private fun SettingsAndGuideTab(
 
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "ขนาดตัวอักษร / ซูมบนจอรถ: $zoomSlider%",
+                    text = "AA ขนาดหน้าจอรถ (Car Screen UI Scale)",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Surface(
+                    color = EvSurfaceHigh,
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CarUiScale.entries.forEach { scale ->
+                            val selected = settings.carUiScale == scale
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (selected) Color(0xFF2C3E5C) else Color.Transparent)
+                                    .clickable { onCarUiScaleChanged(scale) }
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = scale.label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (selected) Color.White else EvTextSecondary
+                                )
+                            }
+                        }
+                    }
+                }
+                Text(
+                    text = "ขยายขนาดข้อความ ไอคอน และปุ่มกดบนหน้าจอ Car Browser",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = EvTextSecondary
+                )
+
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "ขนาดตัวอักษร / ซูมเว็บ: $zoomSlider%",
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Slider(
@@ -1520,6 +1631,24 @@ private fun SettingsAndGuideTab(
                         )
                     }
                     Switch(checked = settings.adBlockEnabled, onCheckedChange = onAdBlockChanged)
+                }
+
+                Spacer(Modifier.height(6.dp))
+                OutlinedButton(
+                    onClick = onClearWebsiteData,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        Icons.Rounded.Delete,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "ล้างข้อมูลเว็บไซต์ คุกกี้ และแคช",
+                        color = MaterialTheme.colorScheme.error
+                    )
                 }
             }
         }

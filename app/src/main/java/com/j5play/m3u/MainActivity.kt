@@ -36,6 +36,30 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val localVideoPicker = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.importLocalVideoFromUri(uri)
+        }
+    }
+
+    private fun launchM3uPicker() {
+        m3uFilePicker.launch(
+            arrayOf(
+                "audio/x-mpegurl",
+                "application/vnd.apple.mpegurl",
+                "application/x-mpegurl",
+                "text/plain",
+                "*/*"
+            )
+        )
+    }
+
+    private fun launchLocalVideoPicker() {
+        localVideoPicker.launch(arrayOf("video/*"))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -54,23 +78,16 @@ class MainActivity : ComponentActivity() {
                 if (isTheaterMode) {
                     CarTheaterScreen(
                         viewModel = viewModel,
+                        onPickM3uFile = ::launchM3uPicker,
+                        onPickLocalVideo = ::launchLocalVideoPicker,
                         onOpenSettingsUi = { isTheaterMode = false }
                     )
                 } else {
                     J5AppScreen(
                         viewModel = viewModel,
                         onEnterTheaterMode = { isTheaterMode = true },
-                        onPickM3uFile = {
-                            m3uFilePicker.launch(
-                                arrayOf(
-                                    "audio/x-mpegurl",
-                                    "application/vnd.apple.mpegurl",
-                                    "application/x-mpegurl",
-                                    "text/plain",
-                                    "*/*"
-                                )
-                            )
-                        }
+                        onPickM3uFile = ::launchM3uPicker,
+                        onPickLocalVideo = ::launchLocalVideoPicker
                     )
                 }
             }

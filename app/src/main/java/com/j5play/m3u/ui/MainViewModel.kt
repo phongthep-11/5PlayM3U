@@ -1,8 +1,12 @@
 package com.j5play.m3u.ui
 
 import android.app.Application
+import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.webkit.CookieManager
+import android.webkit.WebStorage
+import android.webkit.WebView
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.j5play.m3u.BuildConfig
@@ -10,6 +14,8 @@ import com.j5play.m3u.J5Application
 import com.j5play.m3u.data.AppSettings
 import com.j5play.m3u.data.BookmarkItem
 import com.j5play.m3u.data.CarRuntimeState
+import com.j5play.m3u.data.CarUiScale
+import com.j5play.m3u.data.LocalVideoItem
 import com.j5play.m3u.data.M3uChannel
 import com.j5play.m3u.data.M3uNetworkFetcher
 import com.j5play.m3u.data.M3uPlaylistSource
@@ -45,6 +51,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val webHistory: StateFlow<List<WebHistoryItem>> = repository.webHistory
     val playlists: StateFlow<List<M3uPlaylistSource>> = repository.playlists
     val channels: StateFlow<List<M3uChannel>> = repository.channels
+    val localVideos: StateFlow<List<LocalVideoItem>> = repository.localVideos
     val settings: StateFlow<AppSettings> = repository.settings
     val carState: StateFlow<CarRuntimeState> = carBridge.state
 
@@ -312,6 +319,36 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         notify(status)
     }
 
+    // ---- Local Video Files Library ----
+
+    fun importLocalVideoFromUri(uri: Uri) {
+        runCatching {
+            app.contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        }
+        val title = resolveDisplayName(uri) ?: "วิดีโอในเครื่อง"
+        val saved = repository.addLocalVideo(title = title, uriString = uri.toString())
+        notify("นำเข้าวิดีโอ \"${saved.title}\" เข้าคลังแล้ว")
+    }
+
+    fun playLocalVideo(video: LocalVideoItem) {
+        val asChannel = M3uChannel(
+            id = "local-${video.id}",
+            playlistId = "local-video-library",
+            name = video.title,
+            url = video.uriString,
+            group = "วิดีโอในเครื่อง"
+        )
+        carBridge.playChannel(asChannel)
+    }
+
+    fun deleteLocalVideo(id: String) {
+        repository.deleteLocalVideo(id)
+        notify("ลบวิดีโอออกจากคลังแล้ว")
+    }
+
     // ---- Settings ----
 
     fun updateHomeUrl(url: String) {
@@ -323,6 +360,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateDefaultZoom(zoom: Int) {
         carBridge.setZoom(zoom)
+    }
+
+    fun updateCarUiScale(scale: CarUiScale) {
+        repository.updateSettings { it.copy(carUiScale = scale) }
+        carBridge.setZoom(scale.defaultWebZoom)
+        notify("ตั้งขนาดจอรถเป็น ${scale.label} แล้ว")
+    }
+
+    fun clearWebsiteDataAndCache() {
+        runCatching {
+            CookieManager.getInstance().removeAllCookies(null)
+            CookieManager.getInstance().flush()
+            WebStorage.getInstance().deleteAllData()
+            WebView(app).apply {
+                clearCache(true)
+                destroy()
+            }
+        }
+        repository.clearWebHistory()
+        notify("ล้างข้อมูลเว็บไซต์ คุกกี้ และแคชเรียบร้อยแล้ว")
     }
 
     fun updateDefaultDesktopMode(enabled: Boolean) {
