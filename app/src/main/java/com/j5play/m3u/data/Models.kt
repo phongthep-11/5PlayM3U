@@ -81,6 +81,7 @@ data class AppSettings(
     val blockPopups: Boolean = true,
     val adBlockEnabled: Boolean = true,
     val autoFullscreenVideo: Boolean = true,
+    val autoReconnectStreams: Boolean = true,
     val lastMode: CarDisplayMode = CarDisplayMode.WEB,
     val lastUrl: String = "https://m.youtube.com",
     val lastChannelId: String? = null,

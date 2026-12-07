@@ -65,6 +65,8 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.VideoFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -86,8 +88,11 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -125,6 +130,8 @@ import com.j5play.m3u.data.M3uChannel
 import com.j5play.m3u.data.VideoAspectMode
 import com.j5play.m3u.data.WebHistoryItem
 import com.j5play.m3u.player.CarCommand
+import com.j5play.m3u.player.StreamReconnectPolicy
+import com.j5play.m3u.ui.components.ChannelLogoAvatar
 import com.j5play.m3u.ui.theme.EvAmber
 import com.j5play.m3u.ui.theme.EvBgDeep
 import com.j5play.m3u.ui.theme.EvCyan
@@ -134,7 +141,9 @@ import com.j5play.m3u.ui.theme.EvTextSecondary
 import com.j5play.m3u.web.WebAdBlocker
 import java.io.ByteArrayInputStream
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 enum class CarHubTab(val title: String) {
     SERVICES("Services"),
@@ -241,6 +250,8 @@ fun CarTheaterScreen(
     val bookmarks by viewModel.bookmarks.collectAsState()
     val webHistory by viewModel.webHistory.collectAsState()
     val channels by viewModel.channels.collectAsState()
+    val favoriteChannelIds by viewModel.favoriteChannelIds.collectAsState()
+    val recentChannelIds by viewModel.recentChannelIds.collectAsState()
     val localVideos by viewModel.localVideos.collectAsState()
 
     var activeTab by remember(initialTab) { mutableStateOf(initialTab) }
@@ -410,9 +421,11 @@ fun CarTheaterScreen(
                         ServicesHubPanel(
                             bookmarks = bookmarks,
                             webHistory = webHistory,
+                            channels = channels,
+                            favoriteChannelIds = favoriteChannelIds,
+                            recentChannelIds = recentChannelIds,
                             currentWebTitle = carState.currentTitle,
                             currentWebUrl = carState.currentUrl,
-                            channelCount = channels.size,
                             localVideoCount = localVideos.size,
                             defaultDesktopMode = settings.defaultDesktopMode,
                             onOpenServiceUrl = { url, title, desktop ->
@@ -427,6 +440,10 @@ fun CarTheaterScreen(
                             },
                             onOpenVideoLibrary = {
                                 activeTab = CarHubTab.VIDEO_LIBRARY
+                            },
+                            onPlayQuickChannel = { ch ->
+                                viewModel.playChannelOnCar(ch)
+                                activeTab = CarHubTab.VIDEO_LIBRARY
                             }
                         )
                     }
@@ -434,16 +451,20 @@ fun CarTheaterScreen(
                     if (activeTab == CarHubTab.VIDEO_LIBRARY) {
                         VideoLibraryPanel(
                             channels = channels,
+                            favoriteChannelIds = favoriteChannelIds,
+                            recentChannelIds = recentChannelIds,
                             localVideos = localVideos,
                             activeChannel = carState.currentChannel.takeIf { carState.mode == CarDisplayMode.M3U_PLAYER },
                             isPlaying = carState.isPlaying,
                             aspectMode = carState.aspectMode,
                             errorMessage = carState.errorMessage,
+                            autoReconnectStreams = settings.autoReconnectStreams,
                             immersiveFullscreen = immersiveFullscreen,
                             viewModel = viewModel,
                             onPickLocalVideo = onPickLocalVideo,
                             onPickM3uFile = onPickM3uFile,
                             onPlayChannel = { viewModel.playChannelOnCar(it) },
+                            onToggleFavorite = { viewModel.toggleFavoriteChannel(it) },
                             onPlayLocalVideo = { viewModel.playLocalVideo(it) },
                             onDeleteLocalVideo = { viewModel.deleteLocalVideo(it) },
                             onEnterFullscreen = { immersiveFullscreen = true }
@@ -696,20 +717,30 @@ private fun BrowserCompactToolbar(
 private fun ServicesHubPanel(
     bookmarks: List<BookmarkItem>,
     webHistory: List<WebHistoryItem>,
+    channels: List<M3uChannel>,
+    favoriteChannelIds: Set<String>,
+    recentChannelIds: List<String>,
     currentWebTitle: String,
     currentWebUrl: String,
-    channelCount: Int,
     localVideoCount: Int,
     defaultDesktopMode: Boolean,
     onOpenServiceUrl: (url: String, title: String, desktop: Boolean) -> Unit,
     onResumeBrowser: () -> Unit,
-    onOpenVideoLibrary: () -> Unit
+    onOpenVideoLibrary: () -> Unit,
+    onPlayQuickChannel: (M3uChannel) -> Unit
 ) {
     val presetUrls = remember {
         featuredServiceTiles.map { it.url.lowercase().trimEnd('/') }.toSet()
     }
     val customBookmarks = remember(bookmarks) {
         bookmarks.filterNot { it.url.lowercase().trimEnd('/') in presetUrls }
+    }
+    val quickTvChannels = remember(channels, favoriteChannelIds, recentChannelIds) {
+        val byId = channels.associateBy { it.id }
+        val result = LinkedHashMap<String, M3uChannel>()
+        channels.filter { it.id in favoriteChannelIds }.forEach { result[it.id] = it }
+        recentChannelIds.mapNotNull { byId[it] }.forEach { result.putIfAbsent(it.id, it) }
+        result.values.take(8)
     }
 
     LazyVerticalGrid(
@@ -849,7 +880,7 @@ private fun ServicesHubPanel(
                             color = Color.White
                         )
                         Text(
-                            text = "ช่องทีวี M3U $channelCount ช่อง • วิดีโอในเครื่อง $localVideoCount ไฟล์",
+                            text = "ช่องทีวี M3U ${channels.size} ช่อง • วิดีโอในเครื่อง $localVideoCount ไฟล์",
                             style = MaterialTheme.typography.bodySmall,
                             color = EvTextSecondary
                         )
@@ -859,6 +890,41 @@ private fun ServicesHubPanel(
                         contentDescription = null,
                         tint = EvTextSecondary
                     )
+                }
+            }
+        }
+
+        if (quickTvChannels.isNotEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    quickTvChannels.forEach { ch ->
+                        val isFav = ch.id in favoriteChannelIds
+                        FilterChip(
+                            selected = isFav,
+                            onClick = { onPlayQuickChannel(ch) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = if (isFav) Icons.Rounded.Star else Icons.Rounded.LiveTv,
+                                    contentDescription = null,
+                                    tint = if (isFav) EvAmber else EvCyan,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = ch.name,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -939,31 +1005,51 @@ private fun ServicesHubPanel(
     }
 }
 
+private enum class CarLibraryTab {
+    ALL_M3U,
+    FAVORITES,
+    RECENT,
+    LOCAL
+}
+
 @Composable
 private fun VideoLibraryPanel(
     channels: List<M3uChannel>,
+    favoriteChannelIds: Set<String>,
+    recentChannelIds: List<String>,
     localVideos: List<LocalVideoItem>,
     activeChannel: M3uChannel?,
     isPlaying: Boolean,
     aspectMode: VideoAspectMode,
     errorMessage: String?,
+    autoReconnectStreams: Boolean,
     immersiveFullscreen: Boolean,
     viewModel: MainViewModel,
     onPickLocalVideo: () -> Unit,
     onPickM3uFile: () -> Unit,
     onPlayChannel: (M3uChannel) -> Unit,
+    onToggleFavorite: (M3uChannel) -> Unit,
     onPlayLocalVideo: (LocalVideoItem) -> Unit,
     onDeleteLocalVideo: (String) -> Unit,
     onEnterFullscreen: () -> Unit
 ) {
-    var showLocalOnly by remember { mutableStateOf(false) }
+    var selectedTab by remember { mutableStateOf(CarLibraryTab.ALL_M3U) }
     var searchQuery by remember { mutableStateOf("") }
+
+    val channelById = remember(channels) { channels.associateBy { it.id } }
+    val favoriteCount = remember(channels, favoriteChannelIds) {
+        channels.count { it.id in favoriteChannelIds }
+    }
+    val recentChannels = remember(channelById, recentChannelIds) {
+        recentChannelIds.mapNotNull { channelById[it] }
+    }
 
     if (immersiveFullscreen && activeChannel != null) {
         TheaterM3uPlayer(
             channel = activeChannel,
             aspectMode = aspectMode,
             errorMessage = errorMessage,
+            autoReconnectEnabled = autoReconnectStreams,
             viewModel = viewModel
         )
         return
@@ -978,6 +1064,8 @@ private fun VideoLibraryPanel(
 
         val playerSection: @Composable (Modifier) -> Unit = { mod ->
             if (activeChannel != null) {
+                val isLocalActive = activeChannel.id.startsWith("local-")
+                val isActiveFav = !isLocalActive && activeChannel.id in favoriteChannelIds
                 Column(modifier = mod.background(Color.Black)) {
                     Box(
                         modifier = Modifier
@@ -988,6 +1076,7 @@ private fun VideoLibraryPanel(
                             channel = activeChannel,
                             aspectMode = aspectMode,
                             errorMessage = errorMessage,
+                            autoReconnectEnabled = autoReconnectStreams,
                             viewModel = viewModel
                         )
                     }
@@ -1007,6 +1096,18 @@ private fun VideoLibraryPanel(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        if (!isLocalActive) {
+                            IconButton(
+                                onClick = { onToggleFavorite(activeChannel) },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isActiveFav) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                    contentDescription = "ช่องโปรด",
+                                    tint = if (isActiveFav) EvAmber else EvTextSecondary
+                                )
+                            }
+                        }
                         IconButton(onClick = { viewModel.carBridge.playPreviousChannel() }, modifier = Modifier.size(34.dp)) {
                             Icon(Icons.Rounded.SkipPrevious, contentDescription = "ก่อนหน้า")
                         }
@@ -1028,6 +1129,7 @@ private fun VideoLibraryPanel(
         }
 
         val listSection: @Composable (Modifier) -> Unit = { mod ->
+            val isLocalTab = selectedTab == CarLibraryTab.LOCAL
             Column(
                 modifier = mod.padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -1040,26 +1142,51 @@ private fun VideoLibraryPanel(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     FilterChip(
-                        selected = !showLocalOnly,
-                        onClick = { showLocalOnly = false },
+                        selected = selectedTab == CarLibraryTab.ALL_M3U,
+                        onClick = { selectedTab = CarLibraryTab.ALL_M3U },
                         label = { Text("ช่อง M3U (${channels.size})") }
                     )
                     FilterChip(
-                        selected = showLocalOnly,
-                        onClick = { showLocalOnly = true },
-                        label = { Text("วิดีโอในเครื่อง (${localVideos.size})") }
+                        selected = selectedTab == CarLibraryTab.FAVORITES,
+                        onClick = { selectedTab = CarLibraryTab.FAVORITES },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Rounded.Star,
+                                contentDescription = null,
+                                tint = EvAmber,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = { Text("โปรด ($favoriteCount)") }
+                    )
+                    FilterChip(
+                        selected = selectedTab == CarLibraryTab.RECENT,
+                        onClick = { selectedTab = CarLibraryTab.RECENT },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Rounded.History,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = { Text("ล่าสุด (${recentChannels.size})") }
+                    )
+                    FilterChip(
+                        selected = isLocalTab,
+                        onClick = { selectedTab = CarLibraryTab.LOCAL },
+                        label = { Text("วิดีโอ (${localVideos.size})") }
                     )
                     FilledTonalButton(
-                        onClick = if (showLocalOnly) onPickLocalVideo else onPickM3uFile,
+                        onClick = if (isLocalTab) onPickLocalVideo else onPickM3uFile,
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Icon(
-                            if (showLocalOnly) Icons.Rounded.VideoFile else Icons.Rounded.FileOpen,
+                            if (isLocalTab) Icons.Rounded.VideoFile else Icons.Rounded.FileOpen,
                             contentDescription = null,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(Modifier.width(4.dp))
-                        Text(if (showLocalOnly) "+ วิดีโอ" else "+ .m3u")
+                        Text(if (isLocalTab) "+ วิดีโอ" else "+ .m3u")
                     }
                 }
 
@@ -1077,7 +1204,7 @@ private fun VideoLibraryPanel(
                         .weight(1f),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    if (showLocalOnly) {
+                    if (isLocalTab) {
                         if (localVideos.isEmpty()) {
                             item {
                                 Text(
@@ -1124,38 +1251,85 @@ private fun VideoLibraryPanel(
                             }
                         }
                     } else {
-                        val filteredChannels = channels.filter {
+                        val sourceList = when (selectedTab) {
+                            CarLibraryTab.FAVORITES -> channels.filter { it.id in favoriteChannelIds }
+                            CarLibraryTab.RECENT -> recentChannels
+                            else -> channels
+                        }
+                        val filteredChannels = sourceList.filter {
                             searchQuery.isBlank() ||
                                 it.name.contains(searchQuery, ignoreCase = true) ||
                                 it.group.contains(searchQuery, ignoreCase = true)
                         }
-                        items(filteredChannels, key = { "ch-${it.id}" }) { ch ->
-                            val isSelected = activeChannel?.id == ch.id
-                            Card(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onPlayChannel(ch) },
-                                colors = CardDefaults.cardColors(
-                                    containerColor = if (isSelected) EvSurfaceHigh else EvSurface
-                                ),
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-                                    Text(
-                                        text = ch.name,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (isSelected) EvCyan else Color.White,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = ch.group,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = EvTextSecondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                        if (filteredChannels.isEmpty()) {
+                            item {
+                                val emptyHint = when (selectedTab) {
+                                    CarLibraryTab.FAVORITES -> "ยังไม่มีช่องโปรด แตะรูปดาว ★ หลังชื่อช่องเพื่อบันทึกไว้ดูเร็ว"
+                                    CarLibraryTab.RECENT -> "ยังไม่มีประวัติช่องที่ดูล่าสุด ลองเปิดดูช่องทีวีสักช่องก่อน"
+                                    else -> "ไม่พบช่องที่ตรงกับคำค้นหา"
+                                }
+                                Text(
+                                    text = emptyHint,
+                                    modifier = Modifier.padding(12.dp),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = EvTextSecondary
+                                )
+                            }
+                        } else {
+                            items(filteredChannels, key = { "ch-${selectedTab.name}-${it.id}" }) { ch ->
+                                val isSelected = activeChannel?.id == ch.id
+                                val isFav = ch.id in favoriteChannelIds
+                                Card(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onPlayChannel(ch) },
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = if (isSelected) EvSurfaceHigh else EvSurface
+                                    ),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        ChannelLogoAvatar(
+                                            name = ch.name,
+                                            logoUrl = ch.logoUrl,
+                                            isActive = isSelected,
+                                            size = 38.dp
+                                        )
+                                        Spacer(Modifier.width(10.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = ch.name,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (isSelected) EvCyan else Color.White,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = ch.group,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = EvTextSecondary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { onToggleFavorite(ch) },
+                                            modifier = Modifier.size(34.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isFav) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                                contentDescription = if (isFav) "นำออกจากช่องโปรด" else "เพิ่มในช่องโปรด",
+                                                tint = if (isFav) EvAmber else EvTextSecondary,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1532,17 +1706,27 @@ private fun TheaterM3uPlayer(
     channel: M3uChannel,
     aspectMode: VideoAspectMode,
     errorMessage: String?,
+    autoReconnectEnabled: Boolean,
     viewModel: MainViewModel
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val carBridge = viewModel.carBridge
+    val coroutineScope = rememberCoroutineScope()
+    val autoReconnectState = rememberUpdatedState(autoReconnectEnabled)
+
     var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
+    var retryAttempt by remember(channel.id, channel.url) { mutableIntStateOf(0) }
+    var reconnectCountdownSec by remember(channel.id, channel.url) { mutableIntStateOf(0) }
+    var reconnectJob by remember(channel.id, channel.url) { mutableStateOf<Job?>(null) }
+    var isPausedByLifecycle by remember(channel.id, channel.url) { mutableStateOf(false) }
+
+    val isLocalContentUri = remember(channel.url) {
+        channel.url.startsWith("content://", ignoreCase = true) ||
+            channel.url.startsWith("file://", ignoreCase = true)
+    }
 
     val exoPlayer = remember(channel.id, channel.url) {
-        val isLocalContentUri = channel.url.startsWith("content://", ignoreCase = true) ||
-            channel.url.startsWith("file://", ignoreCase = true)
-
         val audioAttrs = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
@@ -1555,7 +1739,7 @@ private fun TheaterM3uPlayer(
             val headers = mutableMapOf<String, String>()
             channel.referrer?.let { headers["Referer"] = it }
             val httpFactory = DefaultHttpDataSource.Factory()
-                .setUserAgent(channel.userAgent ?: "Mozilla/5.0 (Linux; Android 16) J5PlayM3U/2.0")
+                .setUserAgent(channel.userAgent ?: "Mozilla/5.0 (Linux; Android 16) J5PlayM3U/2.2")
                 .setAllowCrossProtocolRedirects(true)
                 .apply {
                     if (headers.isNotEmpty()) setDefaultRequestProperties(headers)
@@ -1566,33 +1750,90 @@ private fun TheaterM3uPlayer(
         builder.build().apply {
             setAudioAttributes(audioAttrs, true)
             setHandleAudioBecomingNoisy(true)
-            addListener(object : Player.Listener {
-                override fun onPlaybackStateChanged(playbackState: Int) {
+            setMediaItem(MediaItem.fromUri(channel.url))
+            prepare()
+            playWhenReady = true
+        }
+    }
+
+    fun triggerImmediateReconnect(resetAttempts: Boolean) {
+        reconnectJob?.cancel()
+        reconnectJob = null
+        reconnectCountdownSec = 0
+        if (resetAttempts) retryAttempt = 0
+        carBridge.updateRuntimeState { it.copy(errorMessage = null, isLoading = true) }
+        exoPlayer.seekToDefaultPosition()
+        exoPlayer.prepare()
+        exoPlayer.playWhenReady = true
+    }
+
+    DisposableEffect(exoPlayer) {
+        val listener = object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) {
+                    reconnectJob?.cancel()
+                    reconnectJob = null
+                    retryAttempt = 0
+                    reconnectCountdownSec = 0
+                }
+                carBridge.updateRuntimeState {
+                    it.copy(
+                        isLoading = playbackState == Player.STATE_BUFFERING,
+                        errorMessage = if (playbackState == Player.STATE_READY) null else it.errorMessage
+                    )
+                }
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                carBridge.updateRuntimeState { it.copy(isPlaying = isPlaying) }
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                val canAutoRetry = autoReconnectState.value &&
+                    !isPausedByLifecycle &&
+                    StreamReconnectPolicy.isRetryableErrorCode(error.errorCode, isLocalContentUri)
+                val nextAttempt = retryAttempt + 1
+                val delayMs = if (canAutoRetry) StreamReconnectPolicy.nextDelayMs(nextAttempt) else null
+
+                if (delayMs != null) {
+                    retryAttempt = nextAttempt
                     carBridge.updateRuntimeState {
-                        it.copy(
-                            isLoading = playbackState == Player.STATE_BUFFERING,
-                            errorMessage = if (playbackState == Player.STATE_READY) null else it.errorMessage
-                        )
+                        it.copy(isLoading = true, isPlaying = false, errorMessage = null)
                     }
-                }
-
-                override fun onIsPlayingChanged(isPlaying: Boolean) {
-                    carBridge.updateRuntimeState { it.copy(isPlaying = isPlaying) }
-                }
-
-                override fun onPlayerError(error: PlaybackException) {
+                    reconnectJob?.cancel()
+                    reconnectJob = coroutineScope.launch {
+                        val totalSec = (delayMs / 1000L).toInt().coerceAtLeast(1)
+                        for (sec in totalSec downTo 1) {
+                            reconnectCountdownSec = sec
+                            delay(1_000L)
+                        }
+                        reconnectCountdownSec = 0
+                        exoPlayer.seekToDefaultPosition()
+                        exoPlayer.prepare()
+                        exoPlayer.playWhenReady = true
+                    }
+                } else {
+                    reconnectJob?.cancel()
+                    reconnectJob = null
+                    reconnectCountdownSec = 0
+                    val msg = if (canAutoRetry && retryAttempt >= StreamReconnectPolicy.MAX_AUTO_RETRIES) {
+                        "สัญญาณ ${channel.name} ขาดหาย ลองเชื่อมต่อใหม่ครบ ${StreamReconnectPolicy.MAX_AUTO_RETRIES} ครั้งแล้ว"
+                    } else {
+                        "เล่น ${channel.name} ไม่ได้ (${error.errorCodeName})"
+                    }
                     carBridge.updateRuntimeState {
                         it.copy(
                             isLoading = false,
                             isPlaying = false,
-                            errorMessage = "เล่น ${channel.name} ไม่ได้ (${error.errorCodeName})"
+                            errorMessage = msg
                         )
                     }
                 }
-            })
-            setMediaItem(MediaItem.fromUri(channel.url))
-            prepare()
-            playWhenReady = true
+            }
+        }
+        exoPlayer.addListener(listener)
+        onDispose {
+            exoPlayer.removeListener(listener)
         }
     }
 
@@ -1603,10 +1844,7 @@ private fun TheaterM3uPlayer(
                     if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
                 }
                 CarCommand.WebReload -> {
-                    carBridge.updateRuntimeState { it.copy(errorMessage = null, isLoading = true) }
-                    exoPlayer.seekToDefaultPosition()
-                    exoPlayer.prepare()
-                    exoPlayer.playWhenReady = true
+                    triggerImmediateReconnect(resetAttempts = true)
                 }
                 is CarCommand.SetAspectMode -> {
                     playerViewRef?.resizeMode = cmd.aspectMode.toResizeMode()
@@ -1618,12 +1856,24 @@ private fun TheaterM3uPlayer(
 
     DisposableEffect(lifecycleOwner, exoPlayer) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) {
-                exoPlayer.pause()
+            when (event) {
+                Lifecycle.Event.ON_STOP -> {
+                    isPausedByLifecycle = true
+                    reconnectJob?.cancel()
+                    reconnectJob = null
+                    reconnectCountdownSec = 0
+                    exoPlayer.pause()
+                }
+                Lifecycle.Event.ON_START -> {
+                    isPausedByLifecycle = false
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            reconnectJob?.cancel()
+            reconnectJob = null
             lifecycleOwner.lifecycle.removeObserver(observer)
             if (playerViewRef?.player === exoPlayer) {
                 playerViewRef?.player = null
@@ -1656,7 +1906,37 @@ private fun TheaterM3uPlayer(
             }
         )
 
-        if (!errorMessage.isNullOrBlank()) {
+        if (reconnectCountdownSec > 0) {
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(14.dp),
+                color = Color(0xEB1E293B),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = null,
+                        tint = EvAmber,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "สัญญาณสะดุด • เชื่อมต่อใหม่อัตโนมัติ ($retryAttempt/${StreamReconnectPolicy.MAX_AUTO_RETRIES}) ใน ${reconnectCountdownSec} วินาที",
+                        modifier = Modifier.weight(1f, fill = false),
+                        color = Color.White,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    TextButton(onClick = { triggerImmediateReconnect(resetAttempts = false) }) {
+                        Text("ลองทันที", color = EvCyan, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        } else if (!errorMessage.isNullOrBlank()) {
             Surface(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -1675,7 +1955,7 @@ private fun TheaterM3uPlayer(
                         color = Color.White,
                         style = MaterialTheme.typography.bodySmall
                     )
-                    TextButton(onClick = { viewModel.carBridge.webReload() }) {
+                    TextButton(onClick = { triggerImmediateReconnect(resetAttempts = true) }) {
                         Text("ลองใหม่", color = Color.White, fontWeight = FontWeight.Bold)
                     }
                 }

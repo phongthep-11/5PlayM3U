@@ -51,6 +51,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val webHistory: StateFlow<List<WebHistoryItem>> = repository.webHistory
     val playlists: StateFlow<List<M3uPlaylistSource>> = repository.playlists
     val channels: StateFlow<List<M3uChannel>> = repository.channels
+    val favoriteChannelIds: StateFlow<Set<String>> = repository.favoriteChannelIds
+    val recentChannelIds: StateFlow<List<String>> = repository.recentChannelIds
     val localVideos: StateFlow<List<LocalVideoItem>> = repository.localVideos
     val settings: StateFlow<AppSettings> = repository.settings
     val carState: StateFlow<CarRuntimeState> = carBridge.state
@@ -323,6 +325,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         notify(status)
     }
 
+    fun toggleFavoriteChannel(channel: M3uChannel) {
+        val added = repository.toggleFavoriteChannel(channel.id)
+        notify(
+            if (added) "เพิ่ม \"${channel.name}\" ในช่องโปรดแล้ว"
+            else "นำ \"${channel.name}\" ออกจากช่องโปรดแล้ว"
+        )
+    }
+
     // ---- Local Video Files Library ----
 
     fun importLocalVideoFromUri(uri: Uri) {
@@ -420,6 +430,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         notify(if (enabled) "เปิดเต็มจอวิดีโออัตโนมัติแล้ว" else "ปิดเต็มจอวิดีโออัตโนมัติแล้ว")
     }
 
+    fun updateAutoReconnectStreams(enabled: Boolean) {
+        repository.updateSettings { it.copy(autoReconnectStreams = enabled) }
+        notify(if (enabled) "เปิดเชื่อมต่อสตรีม M3U ใหม่อัตโนมัติแล้ว" else "ปิดเชื่อมต่อสตรีม M3U ใหม่อัตโนมัติแล้ว")
+    }
+
     // ---- Phone Preview ----
 
     fun openWebPreview(url: String, title: String, desktopMode: Boolean) {
@@ -430,6 +445,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openChannelPreview(channel: M3uChannel) {
+        repository.recordRecentChannel(channel.id)
         _previewTarget.value = PreviewTarget.Channel(channel)
     }
 

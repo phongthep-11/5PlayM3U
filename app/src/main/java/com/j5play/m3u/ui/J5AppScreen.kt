@@ -66,6 +66,9 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VideoFile
@@ -120,6 +123,7 @@ import com.j5play.m3u.data.LocalVideoItem
 import com.j5play.m3u.data.M3uChannel
 import com.j5play.m3u.data.M3uPlaylistSource
 import com.j5play.m3u.data.WebHistoryItem
+import com.j5play.m3u.ui.components.ChannelLogoAvatar
 import com.j5play.m3u.ui.components.GlassCard
 import com.j5play.m3u.ui.components.IconWell
 import com.j5play.m3u.ui.components.SectionHeader
@@ -158,6 +162,9 @@ private enum class LibraryFilter(val label: String) {
     PLAYLISTS("เพลย์ลิสต์")
 }
 
+private const val GROUP_FILTER_FAVORITES = "__j5_favorites__"
+private const val GROUP_FILTER_RECENT = "__j5_recent__"
+
 private data class QuickPortal(
     val title: String,
     val url: String,
@@ -188,6 +195,8 @@ fun J5AppScreen(
     val webHistory by viewModel.webHistory.collectAsState()
     val playlists by viewModel.playlists.collectAsState()
     val channels by viewModel.channels.collectAsState()
+    val favoriteChannelIds by viewModel.favoriteChannelIds.collectAsState()
+    val recentChannelIds by viewModel.recentChannelIds.collectAsState()
     val localVideos by viewModel.localVideos.collectAsState()
     val settings by viewModel.settings.collectAsState()
     val carState by viewModel.carState.collectAsState()
@@ -210,6 +219,7 @@ fun J5AppScreen(
             target = target,
             adBlockEnabled = settings.adBlockEnabled,
             blockPopups = settings.blockPopups,
+            autoReconnectStreams = settings.autoReconnectStreams,
             onSendWebToCar = { url, desktop, title -> viewModel.sendUrlToCar(url, desktop, title) },
             onSendChannelToCar = { viewModel.playChannelOnCar(it) },
             onDismiss = { viewModel.closePreview() }
@@ -344,6 +354,8 @@ fun J5AppScreen(
                     AppTab.LIBRARY -> MediaLibraryTab(
                         playlists = playlists,
                         channels = channels,
+                        favoriteChannelIds = favoriteChannelIds,
+                        recentChannelIds = recentChannelIds,
                         localVideos = localVideos,
                         activeChannelId = carState.currentChannel?.id,
                         onPickFile = onPickM3uFile,
@@ -352,6 +364,7 @@ fun J5AppScreen(
                         onAddSingle = { name, url, group -> viewModel.addSingleChannel(name, url, group) },
                         onRefreshPlaylist = { viewModel.refreshPlaylist(it) },
                         onDeletePlaylist = { viewModel.deletePlaylist(it) },
+                        onToggleFavoriteChannel = { viewModel.toggleFavoriteChannel(it) },
                         onPlayChannelInTheater = {
                             viewModel.playChannelOnCar(it)
                             onEnterTheaterMode(CarHubTab.VIDEO_LIBRARY)
@@ -406,6 +419,7 @@ fun J5AppScreen(
                         onBlockPopupsChanged = { viewModel.updateBlockPopups(it) },
                         onAdBlockChanged = { viewModel.updateAdBlockEnabled(it) },
                         onAutoFullscreenChanged = { viewModel.updateAutoFullscreenVideo(it) },
+                        onAutoReconnectChanged = { viewModel.updateAutoReconnectStreams(it) },
                         onClearWebsiteData = { viewModel.clearWebsiteDataAndCache() },
                         onNotify = { viewModel.showToastMessage(it) }
                     )
@@ -877,6 +891,8 @@ private fun HomeTab(
 private fun MediaLibraryTab(
     playlists: List<M3uPlaylistSource>,
     channels: List<M3uChannel>,
+    favoriteChannelIds: Set<String>,
+    recentChannelIds: List<String>,
     localVideos: List<LocalVideoItem>,
     activeChannelId: String?,
     onPickFile: () -> Unit,
@@ -885,6 +901,7 @@ private fun MediaLibraryTab(
     onAddSingle: (name: String, url: String, group: String) -> Unit,
     onRefreshPlaylist: (String) -> Unit,
     onDeletePlaylist: (String) -> Unit,
+    onToggleFavoriteChannel: (M3uChannel) -> Unit,
     onPlayChannelInTheater: (M3uChannel) -> Unit,
     onPreviewChannel: (M3uChannel) -> Unit,
     onPlayLocalVideo: (LocalVideoItem) -> Unit,
@@ -916,21 +933,36 @@ private fun MediaLibraryTab(
         )
     }
 
+    val channelById = remember(channels) { channels.associateBy { it.id } }
+    val favoriteCount = remember(channels, favoriteChannelIds) {
+        channels.count { it.id in favoriteChannelIds }
+    }
+    val recentChannels = remember(channelById, recentChannelIds) {
+        recentChannelIds.mapNotNull { channelById[it] }
+    }
     val groups = remember(channels) {
         channels.map { it.group.ifBlank { "ทั่วไป" } }.distinct()
     }
     LaunchedEffect(groups) {
-        if (selectedGroup != null && selectedGroup !in groups) {
+        if (selectedGroup != null &&
+            selectedGroup != GROUP_FILTER_FAVORITES &&
+            selectedGroup != GROUP_FILTER_RECENT &&
+            selectedGroup !in groups
+        ) {
             selectedGroup = null
         }
     }
-    val filteredChannels = remember(channels, searchQuery, selectedGroup) {
-        channels.filter { ch ->
-            val matchGroup = selectedGroup == null || ch.group == selectedGroup
-            val matchQuery = searchQuery.isBlank() ||
+    val filteredChannels = remember(channels, favoriteChannelIds, recentChannels, searchQuery, selectedGroup) {
+        val baseList = when (selectedGroup) {
+            GROUP_FILTER_FAVORITES -> channels.filter { it.id in favoriteChannelIds }
+            GROUP_FILTER_RECENT -> recentChannels
+            null -> channels
+            else -> channels.filter { it.group == selectedGroup }
+        }
+        baseList.filter { ch ->
+            searchQuery.isBlank() ||
                 ch.name.contains(searchQuery, ignoreCase = true) ||
                 ch.group.contains(searchQuery, ignoreCase = true)
-            matchGroup && matchQuery
         }
     }
 
@@ -1022,19 +1054,48 @@ private fun MediaLibraryTab(
                     }
                 }
 
-                if (groups.size > 1) {
-                    item {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            FilterChip(
-                                selected = selectedGroup == null,
-                                onClick = { selectedGroup = null },
-                                label = { Text("ทั้งหมด") }
-                            )
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = selectedGroup == null,
+                            onClick = { selectedGroup = null },
+                            label = { Text("ทั้งหมด") }
+                        )
+                        FilterChip(
+                            selected = selectedGroup == GROUP_FILTER_FAVORITES,
+                            onClick = {
+                                selectedGroup = if (selectedGroup == GROUP_FILTER_FAVORITES) null else GROUP_FILTER_FAVORITES
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Rounded.Star,
+                                    contentDescription = null,
+                                    tint = EvAmber,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            label = { Text("โปรด ($favoriteCount)") }
+                        )
+                        FilterChip(
+                            selected = selectedGroup == GROUP_FILTER_RECENT,
+                            onClick = {
+                                selectedGroup = if (selectedGroup == GROUP_FILTER_RECENT) null else GROUP_FILTER_RECENT
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Rounded.History,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            label = { Text("ล่าสุด (${recentChannels.size})") }
+                        )
+                        if (groups.size > 1) {
                             groups.forEach { grp ->
                                 FilterChip(
                                     selected = selectedGroup == grp,
@@ -1046,8 +1107,26 @@ private fun MediaLibraryTab(
                     }
                 }
 
-                items(filteredChannels, key = { it.id }) { ch ->
+                if (filteredChannels.isEmpty()) {
+                    item {
+                        GlassCard(cornerRadius = 18.dp) {
+                            val hint = when (selectedGroup) {
+                                GROUP_FILTER_FAVORITES -> "ยังไม่มีช่องโปรด แตะไอคอนดาว ★ หลังชื่อช่องเพื่อปักหมุดไว้ดูด่วนทั้งบนมือถือและจอรถ"
+                                GROUP_FILTER_RECENT -> "ยังไม่มีประวัติช่องที่เปิดดูล่าสุด ลองแตะเล่นช่องใดก็ได้เพื่อบันทึก"
+                                else -> "ไม่พบช่องทีวีที่ตรงกับคำค้นหา"
+                            }
+                            Text(
+                                text = hint,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = EvTextSecondary
+                            )
+                        }
+                    }
+                }
+
+                items(filteredChannels, key = { "${selectedGroup ?: "all"}-${it.id}" }) { ch ->
                     val isActive = ch.id == activeChannelId
+                    val isFav = ch.id in favoriteChannelIds
                     GlassCard(
                         containerColor = if (isActive) Color(0xFF10283E) else EvSurface,
                         borderColor = if (isActive) EvBorderHighlight else EvBorderSubtle,
@@ -1059,10 +1138,11 @@ private fun MediaLibraryTab(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            IconWell(
-                                icon = Icons.Rounded.LiveTv,
-                                tint = if (isActive) EvCyan else EvBlue,
-                                size = 40.dp
+                            ChannelLogoAvatar(
+                                name = ch.name,
+                                logoUrl = ch.logoUrl,
+                                isActive = isActive,
+                                size = 42.dp
                             )
                             Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
@@ -1079,6 +1159,13 @@ private fun MediaLibraryTab(
                                     color = EvTextSecondary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            IconButton(onClick = { onToggleFavoriteChannel(ch) }) {
+                                Icon(
+                                    imageVector = if (isFav) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                    contentDescription = if (isFav) "นำออกจากช่องโปรด" else "เพิ่มในช่องโปรด",
+                                    tint = if (isFav) EvAmber else EvTextMuted
                                 )
                             }
                             IconButton(onClick = { onPreviewChannel(ch) }) {
@@ -1446,6 +1533,7 @@ private fun SettingsTab(
     onBlockPopupsChanged: (Boolean) -> Unit,
     onAdBlockChanged: (Boolean) -> Unit,
     onAutoFullscreenChanged: (Boolean) -> Unit,
+    onAutoReconnectChanged: (Boolean) -> Unit,
     onClearWebsiteData: () -> Unit,
     onNotify: (String) -> Unit
 ) {
@@ -1599,6 +1687,14 @@ private fun SettingsTab(
                 title = "เต็มจอวิดีโออัตโนมัติ",
                 subtitle = "ขยายคลิป YouTube เต็มจอเมื่อเริ่มเล่น",
                 trailing = { Switch(checked = settings.autoFullscreenVideo, onCheckedChange = onAutoFullscreenChanged) }
+            )
+            SubtleDivider()
+            SettingRowItem(
+                icon = Icons.Rounded.Sync,
+                iconTint = EvCyan,
+                title = "เชื่อมต่อสตรีม M3U ใหม่อัตโนมัติ",
+                subtitle = "ลองเชื่อมต่อใหม่อัตโนมัติสูงสุด 5 ครั้งเมื่อเน็ตสะดุด",
+                trailing = { Switch(checked = settings.autoReconnectStreams, onCheckedChange = onAutoReconnectChanged) }
             )
             SubtleDivider()
             SettingRowItem(

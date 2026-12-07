@@ -12,28 +12,38 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -53,10 +63,16 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import com.j5play.m3u.data.M3uChannel
+import com.j5play.m3u.player.StreamReconnectPolicy
+import com.j5play.m3u.ui.theme.EvAmber
 import com.j5play.m3u.ui.theme.EvBgDeep
+import com.j5play.m3u.ui.theme.EvCyan
 import com.j5play.m3u.ui.theme.EvSurface
 import com.j5play.m3u.web.WebAdBlocker
 import java.io.ByteArrayInputStream
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * In-phone full-screen preview modal so the user can test M3U streams or Web/YouTube URLs
@@ -67,6 +83,7 @@ fun PhonePreviewDialog(
     target: PreviewTarget,
     adBlockEnabled: Boolean,
     blockPopups: Boolean,
+    autoReconnectStreams: Boolean = true,
     onSendWebToCar: (url: String, desktopMode: Boolean, title: String) -> Unit,
     onSendChannelToCar: (M3uChannel) -> Unit,
     onDismiss: () -> Unit
@@ -146,7 +163,10 @@ fun PhonePreviewDialog(
                                 if (title.isNotBlank()) currentWebTitle = title
                             }
                         )
-                        is PreviewTarget.Channel -> M3uPreviewPlayer(target)
+                        is PreviewTarget.Channel -> M3uPreviewPlayer(
+                            target = target,
+                            autoReconnectEnabled = autoReconnectStreams
+                        )
                     }
                 }
             }
@@ -228,52 +248,138 @@ private fun WebPreviewPlayer(
 
 @OptIn(UnstableApi::class)
 @Composable
-private fun M3uPreviewPlayer(target: PreviewTarget.Channel) {
+private fun M3uPreviewPlayer(
+    target: PreviewTarget.Channel,
+    autoReconnectEnabled: Boolean
+) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    var errorMsg by remember(target.channel.id) { mutableStateOf<String?>(null) }
+    val coroutineScope = rememberCoroutineScope()
+    val autoReconnectState = rememberUpdatedState(autoReconnectEnabled)
 
-    val exoPlayer = remember(target.channel.id) {
-        val headers = mutableMapOf<String, String>()
-        target.channel.referrer?.let { headers["Referer"] = it }
+    var errorMsg by remember(target.channel.id, target.channel.url) { mutableStateOf<String?>(null) }
+    var retryAttempt by remember(target.channel.id, target.channel.url) { mutableIntStateOf(0) }
+    var reconnectCountdownSec by remember(target.channel.id, target.channel.url) { mutableIntStateOf(0) }
+    var reconnectJob by remember(target.channel.id, target.channel.url) { mutableStateOf<Job?>(null) }
+    var isPausedByLifecycle by remember(target.channel.id, target.channel.url) { mutableStateOf(false) }
 
-        val httpFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent(target.channel.userAgent ?: "Mozilla/5.0 (Linux; Android 14) J5PlayM3U/1.1")
-            .setAllowCrossProtocolRedirects(true)
-            .apply {
-                if (headers.isNotEmpty()) setDefaultRequestProperties(headers)
-            }
+    val isLocalContentUri = remember(target.channel.url) {
+        target.channel.url.startsWith("content://", ignoreCase = true) ||
+            target.channel.url.startsWith("file://", ignoreCase = true)
+    }
 
+    val exoPlayer = remember(target.channel.id, target.channel.url) {
         val audioAttrs = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
             .build()
 
-        ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
+        val builder = ExoPlayer.Builder(context)
             .setWakeMode(C.WAKE_MODE_NETWORK)
-            .build()
-            .apply {
-                setAudioAttributes(audioAttrs, true)
-                addListener(object : Player.Listener {
-                    override fun onPlayerError(error: PlaybackException) {
-                        errorMsg = "เล่นสตรีมไม่ได้ (${error.errorCodeName}): ${error.localizedMessage ?: ""}"
-                    }
-                })
-                setMediaItem(MediaItem.fromUri(target.channel.url))
-                prepare()
-                playWhenReady = true
+
+        if (!isLocalContentUri) {
+            val headers = mutableMapOf<String, String>()
+            target.channel.referrer?.let { headers["Referer"] = it }
+            val httpFactory = DefaultHttpDataSource.Factory()
+                .setUserAgent(target.channel.userAgent ?: "Mozilla/5.0 (Linux; Android 16) J5PlayM3U/2.2")
+                .setAllowCrossProtocolRedirects(true)
+                .apply {
+                    if (headers.isNotEmpty()) setDefaultRequestProperties(headers)
+                }
+            builder.setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
+        }
+
+        builder.build().apply {
+            setAudioAttributes(audioAttrs, true)
+            setMediaItem(MediaItem.fromUri(target.channel.url))
+            prepare()
+            playWhenReady = true
+        }
+    }
+
+    fun reconnectNow(resetAttempts: Boolean) {
+        reconnectJob?.cancel()
+        reconnectJob = null
+        reconnectCountdownSec = 0
+        if (resetAttempts) retryAttempt = 0
+        errorMsg = null
+        exoPlayer.seekToDefaultPosition()
+        exoPlayer.prepare()
+        exoPlayer.playWhenReady = true
+    }
+
+    DisposableEffect(exoPlayer) {
+        val listener = object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) {
+                    reconnectJob?.cancel()
+                    reconnectJob = null
+                    retryAttempt = 0
+                    reconnectCountdownSec = 0
+                    errorMsg = null
+                }
             }
+
+            override fun onPlayerError(error: PlaybackException) {
+                val canAutoRetry = autoReconnectState.value &&
+                    !isPausedByLifecycle &&
+                    StreamReconnectPolicy.isRetryableErrorCode(error.errorCode, isLocalContentUri)
+                val nextAttempt = retryAttempt + 1
+                val delayMs = if (canAutoRetry) StreamReconnectPolicy.nextDelayMs(nextAttempt) else null
+
+                if (delayMs != null) {
+                    retryAttempt = nextAttempt
+                    errorMsg = null
+                    reconnectJob?.cancel()
+                    reconnectJob = coroutineScope.launch {
+                        val totalSec = (delayMs / 1000L).toInt().coerceAtLeast(1)
+                        for (sec in totalSec downTo 1) {
+                            reconnectCountdownSec = sec
+                            delay(1_000L)
+                        }
+                        reconnectCountdownSec = 0
+                        exoPlayer.seekToDefaultPosition()
+                        exoPlayer.prepare()
+                        exoPlayer.playWhenReady = true
+                    }
+                } else {
+                    reconnectJob?.cancel()
+                    reconnectJob = null
+                    reconnectCountdownSec = 0
+                    errorMsg = if (canAutoRetry && retryAttempt >= StreamReconnectPolicy.MAX_AUTO_RETRIES) {
+                        "สัญญาณขาดหาย ลองเชื่อมต่อใหม่ครบ ${StreamReconnectPolicy.MAX_AUTO_RETRIES} ครั้งแล้ว (${error.errorCodeName})"
+                    } else {
+                        "เล่นสตรีมไม่ได้ (${error.errorCodeName}): ${error.localizedMessage ?: ""}"
+                    }
+                }
+            }
+        }
+        exoPlayer.addListener(listener)
+        onDispose {
+            exoPlayer.removeListener(listener)
+        }
     }
 
     DisposableEffect(lifecycleOwner, exoPlayer) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) {
-                exoPlayer.pause()
+            when (event) {
+                Lifecycle.Event.ON_STOP -> {
+                    isPausedByLifecycle = true
+                    reconnectJob?.cancel()
+                    reconnectJob = null
+                    reconnectCountdownSec = 0
+                    exoPlayer.pause()
+                }
+                Lifecycle.Event.ON_START -> {
+                    isPausedByLifecycle = false
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            reconnectJob?.cancel()
+            reconnectJob = null
             lifecycleOwner.lifecycle.removeObserver(observer)
             exoPlayer.release()
         }
@@ -287,22 +393,70 @@ private fun M3uPreviewPlayer(target: PreviewTarget.Channel) {
                     player = exoPlayer
                     useController = true
                 }
+            },
+            update = { pv ->
+                if (pv.player !== exoPlayer) {
+                    pv.player = exoPlayer
+                }
             }
         )
-        errorMsg?.let { msg ->
+
+        if (reconnectCountdownSec > 0) {
             Surface(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(16.dp),
-                color = MaterialTheme.colorScheme.error.copy(alpha = 0.9f),
-                shape = MaterialTheme.shapes.medium
+                color = Color(0xEB1E293B),
+                shape = RoundedCornerShape(14.dp)
             ) {
-                Text(
-                    text = msg,
-                    modifier = Modifier.padding(12.dp),
-                    color = Color.White,
-                    style = MaterialTheme.typography.bodySmall
-                )
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = null,
+                        tint = EvAmber,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "สัญญาณสะดุด • เชื่อมต่อใหม่อัตโนมัติ ($retryAttempt/${StreamReconnectPolicy.MAX_AUTO_RETRIES}) ใน ${reconnectCountdownSec} วิ",
+                        modifier = Modifier.weight(1f, fill = false),
+                        color = Color.White,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    TextButton(onClick = { reconnectNow(resetAttempts = false) }) {
+                        Text("ลองทันที", color = EvCyan, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        } else {
+            errorMsg?.let { msg ->
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(16.dp),
+                    color = MaterialTheme.colorScheme.error.copy(alpha = 0.92f),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = msg,
+                            modifier = Modifier.weight(1f, fill = false),
+                            color = Color.White,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        TextButton(onClick = { reconnectNow(resetAttempts = true) }) {
+                            Text("ลองใหม่", color = Color.White, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
             }
         }
     }

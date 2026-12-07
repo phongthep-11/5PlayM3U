@@ -96,6 +96,7 @@ class CarPlaybackBridge(private val repository: AppRepository) {
                 lastChannelId = channel.id
             )
         }
+        repository.recordRecentChannel(channel.id)
         _state.update {
             it.copy(
                 mode = CarDisplayMode.M3U_PLAYER,

@@ -20,6 +20,8 @@ class AppRepository(context: Context) {
     private val historyFile = File(storageDir, "history.json")
     private val playlistsFile = File(storageDir, "playlists.json")
     private val channelsFile = File(storageDir, "channels.json")
+    private val favoritesFile = File(storageDir, "favorite_channels.json")
+    private val recentChannelsFile = File(storageDir, "recent_channels.json")
     private val localVideosFile = File(storageDir, "local_videos.json")
     private val settingsFile = File(storageDir, "settings.json")
 
@@ -39,6 +41,12 @@ class AppRepository(context: Context) {
 
     private val _channels = MutableStateFlow<List<M3uChannel>>(emptyList())
     val channels: StateFlow<List<M3uChannel>> = _channels.asStateFlow()
+
+    private val _favoriteChannelIds = MutableStateFlow<Set<String>>(emptySet())
+    val favoriteChannelIds: StateFlow<Set<String>> = _favoriteChannelIds.asStateFlow()
+
+    private val _recentChannelIds = MutableStateFlow<List<String>>(emptyList())
+    val recentChannelIds: StateFlow<List<String>> = _recentChannelIds.asStateFlow()
 
     private val _localVideos = MutableStateFlow<List<LocalVideoItem>>(emptyList())
     val localVideos: StateFlow<List<LocalVideoItem>> = _localVideos.asStateFlow()
@@ -74,6 +82,9 @@ class AppRepository(context: Context) {
                 _channels.value = loadedChannels
             }
 
+            val validIds = _channels.value.map { it.id }.toSet()
+            _favoriteChannelIds.value = readStringList(favoritesFile).filter { it in validIds }.toSet()
+            _recentChannelIds.value = readStringList(recentChannelsFile).filter { it in validIds }.take(MAX_RECENT_CHANNELS)
             _localVideos.value = readLocalVideos()
             _webHistory.value = readHistory()
             _settings.value = readSettings()
@@ -185,6 +196,37 @@ class AppRepository(context: Context) {
         persistLocalVideosAsync(updated)
     }
 
+    // ---- Favorite & Recent M3U Channels ----
+
+    fun toggleFavoriteChannel(channelId: String): Boolean {
+        var added = false
+        val updated = synchronized(lock) {
+            val current = _favoriteChannelIds.value
+            val next = if (channelId in current) {
+                added = false
+                current - channelId
+            } else {
+                added = true
+                current + channelId
+            }
+            _favoriteChannelIds.value = next
+            next
+        }
+        persistStringListAsync(favoritesFile, updated.toList(), "favorites")
+        return added
+    }
+
+    fun recordRecentChannel(channelId: String) {
+        if (channelId.isBlank() || channelId.startsWith("local-")) return
+        val updated = synchronized(lock) {
+            val next = (listOf(channelId) + _recentChannelIds.value.filterNot { it == channelId })
+                .take(MAX_RECENT_CHANNELS)
+            _recentChannelIds.value = next
+            next
+        }
+        persistStringListAsync(recentChannelsFile, updated, "recent channels")
+    }
+
     // ---- M3U Playlists & Channels ----
 
     suspend fun importPlaylistFromUrl(name: String, url: String): Result<M3uPlaylistSource> {
@@ -274,15 +316,26 @@ class AppRepository(context: Context) {
     }
 
     fun deletePlaylist(playlistId: String) {
-        val (updatedPlaylists, updatedChannels) = synchronized(lock) {
+        val (updatedPlaylists, updatedChannels, updatedFavs, updatedRecents) = synchronized(lock) {
             val nextPlaylists = _playlists.value.filterNot { it.id == playlistId }
             val nextChannels = _channels.value.filterNot { it.playlistId == playlistId }
+            val remainingIds = nextChannels.map { it.id }.toSet()
+            val nextFavs = _favoriteChannelIds.value.filter { it in remainingIds }.toSet()
+            val nextRecents = _recentChannelIds.value.filter { it in remainingIds }
             _playlists.value = nextPlaylists
             _channels.value = nextChannels
-            nextPlaylists to nextChannels
+            _favoriteChannelIds.value = nextFavs
+            _recentChannelIds.value = nextRecents
+            arrayOf(nextPlaylists, nextChannels, nextFavs, nextRecents)
         }
-        persistPlaylistsAsync(updatedPlaylists)
-        persistChannelsAsync(updatedChannels)
+        @Suppress("UNCHECKED_CAST")
+        persistPlaylistsAsync(updatedPlaylists as List<M3uPlaylistSource>)
+        @Suppress("UNCHECKED_CAST")
+        persistChannelsAsync(updatedChannels as List<M3uChannel>)
+        @Suppress("UNCHECKED_CAST")
+        persistStringListAsync(favoritesFile, (updatedFavs as Set<String>).toList(), "favorites")
+        @Suppress("UNCHECKED_CAST")
+        persistStringListAsync(recentChannelsFile, updatedRecents as List<String>, "recent channels")
     }
 
     fun getChannelById(id: String?): M3uChannel? {
@@ -476,6 +529,13 @@ class AppRepository(context: Context) {
         }
     }
 
+    private fun persistStringListAsync(file: File, items: List<String>, label: String) {
+        ioExecutor.execute {
+            runCatching { writeStringList(file, items) }
+                .onFailure { Log.w(TAG, "Failed writing $label", it) }
+        }
+    }
+
     private fun writeTextAtomic(target: File, content: String) {
         val parent = target.parentFile ?: storageDir
         if (!parent.exists()) parent.mkdirs()
@@ -629,6 +689,7 @@ class AppRepository(context: Context) {
                 blockPopups = obj.optBoolean("blockPopups", true),
                 adBlockEnabled = obj.optBoolean("adBlockEnabled", true),
                 autoFullscreenVideo = obj.optBoolean("autoFullscreenVideo", true),
+                autoReconnectStreams = obj.optBoolean("autoReconnectStreams", true),
                 lastMode = mode,
                 lastUrl = obj.optString("lastUrl", "https://m.youtube.com"),
                 lastChannelId = obj.optString("lastChannelId").takeIf { it.isNotBlank() },
@@ -648,6 +709,7 @@ class AppRepository(context: Context) {
             put("blockPopups", s.blockPopups)
             put("adBlockEnabled", s.adBlockEnabled)
             put("autoFullscreenVideo", s.autoFullscreenVideo)
+            put("autoReconnectStreams", s.autoReconnectStreams)
             put("lastMode", s.lastMode.name)
             put("lastUrl", s.lastUrl)
             put("lastChannelId", s.lastChannelId ?: "")
@@ -724,9 +786,28 @@ class AppRepository(context: Context) {
         writeTextAtomic(historyFile, arr.toString())
     }
 
+    private fun readStringList(file: File): List<String> {
+        if (!file.exists()) return emptyList()
+        return try {
+            val arr = JSONArray(file.readText())
+            (0 until arr.length()).mapNotNull { idx ->
+                arr.optString(idx).takeIf { it.isNotBlank() }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun writeStringList(file: File, items: List<String>) {
+        val arr = JSONArray()
+        items.forEach { arr.put(it) }
+        writeTextAtomic(file, arr.toString())
+    }
+
     companion object {
         private const val TAG = "J5AppRepository"
         private const val MAX_HISTORY_ITEMS = 50
+        private const val MAX_RECENT_CHANNELS = 15
 
         internal fun normalizeHistoryKey(url: String): String {
             return url.trim().trimEnd('/').lowercase()
