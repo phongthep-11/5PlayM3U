@@ -49,7 +49,6 @@ import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Map
-import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.PhoneAndroid
@@ -120,7 +119,6 @@ private data class SecondaryQuickApp(
 private val secondaryQuickApps = listOf(
     SecondaryQuickApp("Google Maps", "https://www.google.com/maps", Color(0xFF34A853), Icons.Rounded.Map),
     SecondaryQuickApp("YouTube", "https://m.youtube.com", Color(0xFFFF0033), Icons.Rounded.PlayArrow),
-    SecondaryQuickApp("Netflix", "https://www.netflix.com", Color(0xFFE50914), Icons.Rounded.Movie, desktop = true),
     SecondaryQuickApp("Google", "https://www.google.com", Color(0xFF4285F4), Icons.Rounded.Search),
     SecondaryQuickApp("Spotify", "https://open.spotify.com", Color(0xFF1DB954), Icons.Rounded.MusicNote, desktop = true),
     SecondaryQuickApp("YT Music", "https://music.youtube.com", Color(0xFFFF2E55), Icons.Rounded.MusicNote),

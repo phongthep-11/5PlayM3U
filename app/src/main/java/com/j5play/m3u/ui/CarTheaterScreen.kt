@@ -47,6 +47,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DesktopWindows
@@ -59,7 +60,6 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Map
-import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Pause
@@ -86,6 +86,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -182,15 +183,6 @@ private val featuredServiceTiles = listOf(
         icon = Icons.Rounded.PlayArrow
     ),
     StreamingServiceTile(
-        id = "svc-netflix",
-        title = "Netflix",
-        url = "https://www.netflix.com",
-        cardColor = Color(0xFF2B0E11),
-        badgeColor = Color(0xFFE50914),
-        icon = Icons.Rounded.Movie,
-        desktopByDefault = true
-    ),
-    StreamingServiceTile(
         id = "svc-maps",
         title = "Google Maps",
         url = "https://www.google.com/maps",
@@ -274,6 +266,7 @@ private data class PrimaryPaneProps(
     val onFullscreenExitHookChanged: ((() -> Unit)?) -> Unit,
     val onEnterFullscreen: () -> Unit,
     val onLaunchNativeMaps: () -> Unit,
+    val onOpenAddBookmark: () -> Unit,
     val onRequestLocationPermission: ((Boolean) -> Unit) -> Unit
 )
 
@@ -344,6 +337,7 @@ fun CarTheaterScreen(
     var immersiveFullscreen by remember { mutableStateOf(false) }
     var showSearchDialog by remember { mutableStateOf(false) }
     var showSecondarySearchDialog by remember { mutableStateOf(false) }
+    var showAddBookmarkDialog by remember { mutableStateOf(false) }
     var showSafetyBanner by remember { mutableStateOf(true) }
 
     val splitEnabled = settings.splitScreenEnabled
@@ -515,6 +509,16 @@ fun CarTheaterScreen(
         )
     }
 
+    if (showAddBookmarkDialog) {
+        CarAddBookmarkDialog(
+            onDismiss = { showAddBookmarkDialog = false },
+            onConfirm = { title, url, desktop ->
+                showAddBookmarkDialog = false
+                viewModel.addBookmark(title = title, url = url, category = "เว็บ", desktopMode = desktop)
+            }
+        )
+    }
+
     // Preserve both live WebViews and ExoPlayer seamlessly across Split View toggles and Top/Bottom swaps
     val primaryPaneSlot = remember(viewModel, onPickM3uFile, onPickLocalVideo) {
         movableContentOf<PrimaryPaneProps> { p ->
@@ -558,6 +562,7 @@ fun CarTheaterScreen(
                             p.onSelectTab(CarHubTab.VIDEO_LIBRARY)
                         },
                         onLaunchNativeMaps = p.onLaunchNativeMaps,
+                        onAddCustomWebsite = p.onOpenAddBookmark,
                         onPlayQuickChannel = { ch ->
                             viewModel.playChannelOnCar(ch)
                             p.onSelectTab(CarHubTab.VIDEO_LIBRARY)
@@ -699,6 +704,7 @@ fun CarTheaterScreen(
         onFullscreenExitHookChanged = { exitHtml5FullscreenCallback = it },
         onEnterFullscreen = { immersiveFullscreen = true },
         onLaunchNativeMaps = launchNativeMapsAction,
+        onOpenAddBookmark = { showAddBookmarkDialog = true },
         onRequestLocationPermission = onRequestLocationPermission
     )
 
@@ -1202,6 +1208,7 @@ private fun ServicesHubPanel(
     onResumeBrowser: () -> Unit,
     onOpenVideoLibrary: () -> Unit,
     onLaunchNativeMaps: () -> Unit,
+    onAddCustomWebsite: () -> Unit,
     onPlayQuickChannel: (M3uChannel) -> Unit
 ) {
     val presetUrls = remember {
@@ -1319,6 +1326,45 @@ private fun ServicesHubPanel(
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium,
                         color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+
+        item(key = "add-custom-web") {
+            Box(
+                modifier = Modifier
+                    .height(92.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color(0xFF101929))
+                    .border(1.dp, EvCyan.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                    .clickable(onClick = onAddCustomWebsite)
+                    .padding(12.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(EvCyan.copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Rounded.Add,
+                            contentDescription = "เพิ่มเว็บเอง",
+                            tint = EvCyan,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "+ เพิ่มเว็บเอง",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = EvCyan,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1898,6 +1944,60 @@ private fun VideoLibraryPanel(
             }
         }
     }
+}
+
+@Composable
+private fun CarAddBookmarkDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (title: String, url: String, desktopMode: Boolean) -> Unit
+) {
+    var title by remember { mutableStateOf("") }
+    var url by remember { mutableStateOf("") }
+    var desktopMode by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("เพิ่มเว็บโปรดบนหน้า Services") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("ชื่อเว็บ (ไม่บังคับ)") },
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = url,
+                    onValueChange = { url = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("ลิงก์ URL (เช่น https://...)") },
+                    singleLine = true
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("เปิดแบบ Desktop")
+                    Switch(checked = desktopMode, onCheckedChange = { desktopMode = it })
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = url.isNotBlank(),
+                onClick = { onConfirm(title, url, desktopMode) }
+            ) {
+                Text("บันทึก")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("ยกเลิก")
+            }
+        }
+    )
 }
 
 @Composable

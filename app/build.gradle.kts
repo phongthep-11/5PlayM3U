@@ -33,9 +33,9 @@ val hasReleaseKeystore = !signingStorePath.isNullOrBlank() &&
     !signingKeyPassword.isNullOrBlank()
 
 val resolvedVersionName: String =
-    (project.findProperty("appVersionName") as? String)?.takeIf { it.isNotBlank() } ?: "2.3.1"
+    (project.findProperty("appVersionName") as? String)?.takeIf { it.isNotBlank() } ?: "2.3.2"
 val resolvedVersionCode: Int =
-    (project.findProperty("appVersionCode") as? String)?.toIntOrNull() ?: 20301
+    (project.findProperty("appVersionCode") as? String)?.toIntOrNull() ?: 20302
 
 android {
     namespace = "com.j5play.m3u"

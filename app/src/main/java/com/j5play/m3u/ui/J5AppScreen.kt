@@ -61,7 +61,6 @@ import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Map
-import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Navigation
@@ -185,13 +184,13 @@ private data class QuickPortal(
 
 private val homeQuickPortals = listOf(
     QuickPortal("YouTube", "https://m.youtube.com", Color(0xFFFF0033), Icons.Rounded.PlayArrow),
-    QuickPortal("Netflix", "https://www.netflix.com", Color(0xFFE50914), Icons.Rounded.Movie, desktop = true),
     QuickPortal("Google Maps", "https://www.google.com/maps", Color(0xFF34A853), Icons.Rounded.Map),
     QuickPortal("Spotify", "https://open.spotify.com", Color(0xFF1ED760), Icons.Rounded.MusicNote, desktop = true),
     QuickPortal("YT Music", "https://music.youtube.com", Color(0xFFFF2E55), Icons.Rounded.MusicNote),
     QuickPortal("TikTok", "https://www.tiktok.com", Color(0xFF25F4EE), Icons.Rounded.MusicNote),
     QuickPortal("Thai PBS", "https://www.thaipbs.or.th/live", Color(0xFFF97316), Icons.Rounded.LiveTv),
-    QuickPortal("3Plus", "https://ch3plus.com/live", Color(0xFF38BDF8), Icons.Rounded.LiveTv)
+    QuickPortal("3Plus", "https://ch3plus.com/live", Color(0xFF38BDF8), Icons.Rounded.LiveTv),
+    QuickPortal("Google", "https://www.google.com", Color(0xFF60A5FA), Icons.Rounded.Search)
 )
 
 @Composable
