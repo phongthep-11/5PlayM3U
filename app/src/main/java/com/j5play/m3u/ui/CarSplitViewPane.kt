@@ -60,6 +60,8 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -100,6 +102,7 @@ import com.j5play.m3u.ui.theme.EvAmber
 import com.j5play.m3u.ui.theme.EvBorderSubtle
 import com.j5play.m3u.ui.theme.EvCyan
 import com.j5play.m3u.ui.theme.EvEmerald
+import com.j5play.m3u.ui.theme.EvRose
 import com.j5play.m3u.ui.theme.EvSurface
 import com.j5play.m3u.ui.theme.EvSurfaceElevated
 import com.j5play.m3u.ui.theme.EvSurfaceHigh
@@ -164,6 +167,7 @@ internal fun SecondarySplitPane(
     secondaryUrl: String,
     secondaryTitle: String,
     secondaryDesktopMode: Boolean,
+    secondaryMuted: Boolean,
     secondaryCanGoBack: Boolean,
     secondaryIsLoading: Boolean,
     secondaryErrorMessage: String?,
@@ -187,6 +191,7 @@ internal fun SecondarySplitPane(
     onWebBack: () -> Unit,
     onWebForward: () -> Unit,
     onWebReload: () -> Unit,
+    onToggleMute: () -> Unit,
     onToggleDesktop: () -> Unit,
     onTapAddressBar: () -> Unit,
     onSendCurrentToPrimary: () -> Unit,
@@ -214,10 +219,12 @@ internal fun SecondarySplitPane(
                 title = secondaryTitle,
                 url = secondaryUrl,
                 desktopMode = secondaryDesktopMode,
+                isMuted = secondaryMuted,
                 canGoBack = secondaryCanGoBack,
                 onBack = onWebBack,
                 onForward = onWebForward,
                 onReload = onWebReload,
+                onToggleMute = onToggleMute,
                 onSendToTop = onSendCurrentToPrimary,
                 onOpenMaps = {
                     onOpenUrlInSecondary("https://www.google.com/maps", false, "Google Maps")
@@ -249,6 +256,7 @@ internal fun SecondarySplitPane(
                 isVisible = secondaryMode == SecondaryPaneMode.WEB2,
                 initialUrl = secondaryUrl.ifBlank { "https://www.google.com/maps" },
                 desktopMode = secondaryDesktopMode,
+                isMuted = secondaryMuted,
                 zoomPercent = zoomPercent,
                 adBlockEnabled = adBlockEnabled,
                 blockPopups = blockPopups,
@@ -417,10 +425,12 @@ private fun SecondaryWebToolbar(
     title: String,
     url: String,
     desktopMode: Boolean,
+    isMuted: Boolean,
     canGoBack: Boolean,
     onBack: () -> Unit,
     onForward: () -> Unit,
     onReload: () -> Unit,
+    onToggleMute: () -> Unit,
     onSendToTop: () -> Unit,
     onOpenMaps: () -> Unit,
     onOpenEvChargers: () -> Unit,
@@ -443,6 +453,14 @@ private fun SecondaryWebToolbar(
         }
         IconButton(onClick = onReload, modifier = Modifier.size(32.dp)) {
             Icon(Icons.Rounded.Refresh, contentDescription = "รีโหลด", modifier = Modifier.size(17.dp))
+        }
+        IconButton(onClick = onToggleMute, modifier = Modifier.size(32.dp)) {
+            Icon(
+                imageVector = if (isMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
+                contentDescription = if (isMuted) "เปิดเสียงจอที่ 2" else "ปิดเสียงจอที่ 2",
+                tint = if (isMuted) EvRose else EvTextSecondary,
+                modifier = Modifier.size(17.dp)
+            )
         }
 
         Surface(
@@ -514,6 +532,7 @@ private fun SecondaryWebBrowser(
     isVisible: Boolean,
     initialUrl: String,
     desktopMode: Boolean,
+    isMuted: Boolean,
     zoomPercent: Int,
     adBlockEnabled: Boolean,
     blockPopups: Boolean,
@@ -527,6 +546,12 @@ private fun SecondaryWebBrowser(
 
     val adBlockFlag = remember { AtomicBoolean(adBlockEnabled) }
     val blockPopupsFlag = remember { AtomicBoolean(blockPopups) }
+    val mutedFlag = remember { AtomicBoolean(isMuted) }
+
+    LaunchedEffect(isMuted, webViewInstance) {
+        mutedFlag.set(isMuted)
+        webViewInstance?.evaluateJavascript(WebAdBlocker.applyPaneMuteJs(isMuted), null)
+    }
 
     LaunchedEffect(adBlockEnabled, blockPopups, zoomPercent, webViewInstance) {
         adBlockFlag.set(adBlockEnabled)
@@ -680,6 +705,7 @@ private fun SecondaryWebBrowser(
                         if (adBlockFlag.get()) {
                             view?.evaluateJavascript(WebAdBlocker.cosmeticAdCleanJs(), null)
                         }
+                        view?.evaluateJavascript(WebAdBlocker.applyPaneMuteJs(mutedFlag.get()), null)
                         onWebStateChanged(
                             finalUrl,
                             title,
@@ -697,6 +723,7 @@ private fun SecondaryWebBrowser(
                                 it.startsWith("https://", ignoreCase = true)
                         } ?: return
                         val title = view?.title?.takeIf { it.isNotBlank() } ?: current
+                        view?.evaluateJavascript(WebAdBlocker.applyPaneMuteJs(mutedFlag.get()), null)
                         onWebStateChanged(
                             current,
                             title,

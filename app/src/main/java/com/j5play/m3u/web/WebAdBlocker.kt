@@ -311,4 +311,45 @@ object WebAdBlocker {
           } catch(e) {}
         })();
     """.trimIndent()
+
+    /**
+     * Installs an idempotent per-pane HTML5 audio/video mute controller that keeps newly spawned
+     * or SPA-navigated media elements muted while `window.__j5PaneMuted` is true, and immediately
+     * applies the requested mute state to all current `<video>` and `<audio>` elements.
+     */
+    fun applyPaneMuteJs(muted: Boolean): String = """
+        (function() {
+          try {
+            window.__j5PaneMuted = ${if (muted) "true" else "false"};
+            window.__j5ApplyPaneMute = function() {
+              var m = !!window.__j5PaneMuted;
+              document.querySelectorAll('video,audio').forEach(function(el) {
+                try {
+                  if (el.muted !== m) el.muted = m;
+                } catch(e) {}
+              });
+            };
+            if (!window.__j5MuteGuardInstalled) {
+              window.__j5MuteGuardInstalled = true;
+              var enforce = function(ev) {
+                if (!window.__j5PaneMuted) return;
+                var t = ev && ev.target;
+                if (t && (t.tagName === 'VIDEO' || t.tagName === 'AUDIO')) {
+                  try { if (!t.muted) t.muted = true; } catch(e) {}
+                }
+              };
+              document.addEventListener('play', enforce, true);
+              document.addEventListener('loadedmetadata', enforce, true);
+              document.addEventListener('volumechange', enforce, true);
+              if (window.MutationObserver && document.documentElement) {
+                var obs = new MutationObserver(function() {
+                  if (window.__j5PaneMuted) window.__j5ApplyPaneMute();
+                });
+                obs.observe(document.documentElement, { childList: true, subtree: true });
+              }
+            }
+            window.__j5ApplyPaneMute();
+          } catch(e) {}
+        })();
+    """.trimIndent()
 }

@@ -51,6 +51,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.EvStation
@@ -76,6 +77,8 @@ import androidx.compose.material.icons.rounded.Splitscreen
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.VideoFile
+import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -141,6 +144,7 @@ import com.j5play.m3u.data.CarDisplayMode
 import com.j5play.m3u.data.CarRuntimeState
 import com.j5play.m3u.data.LocalVideoItem
 import com.j5play.m3u.data.M3uChannel
+import com.j5play.m3u.data.NightDimmerLevel
 import com.j5play.m3u.data.SecondaryPaneMode
 import com.j5play.m3u.data.SplitLayoutMath
 import com.j5play.m3u.data.VideoAspectMode
@@ -152,6 +156,7 @@ import com.j5play.m3u.ui.theme.EvAmber
 import com.j5play.m3u.ui.theme.EvBgDeep
 import com.j5play.m3u.ui.theme.EvCyan
 import com.j5play.m3u.ui.theme.EvEmerald
+import com.j5play.m3u.ui.theme.EvRose
 import com.j5play.m3u.ui.theme.EvSurface
 import com.j5play.m3u.ui.theme.EvSurfaceHigh
 import com.j5play.m3u.ui.theme.EvTextSecondary
@@ -266,6 +271,9 @@ private data class PrimaryPaneProps(
     val recentChannelIds: List<String>,
     val localVideos: List<LocalVideoItem>,
     val immersiveFullscreen: Boolean,
+    val primaryWebMuted: Boolean,
+    val m3uMuted: Boolean,
+    val onToggleM3uMute: () -> Unit,
     val onSelectTab: (CarHubTab) -> Unit,
     val onWebViewReady: (WebView) -> Unit,
     val onFullscreenExitHookChanged: ((() -> Unit)?) -> Unit,
@@ -283,6 +291,7 @@ private data class SecondaryPaneProps(
     val secondaryUrl: String,
     val secondaryTitle: String,
     val secondaryDesktopMode: Boolean,
+    val secondaryMuted: Boolean,
     val secondaryCanGoBack: Boolean,
     val secondaryIsLoading: Boolean,
     val secondaryErrorMessage: String?,
@@ -294,6 +303,8 @@ private data class SecondaryPaneProps(
     val recentChannelIds: List<String>,
     val localVideos: List<LocalVideoItem>,
     val primaryShowsVideoLibrary: Boolean,
+    val m3uMuted: Boolean,
+    val onToggleM3uMute: () -> Unit,
     val onSelectMode: (SecondaryPaneMode) -> Unit,
     val onCycleRatio: () -> Unit,
     val onSwapPanes: () -> Unit,
@@ -304,6 +315,7 @@ private data class SecondaryPaneProps(
     val onWebBack: () -> Unit,
     val onWebForward: () -> Unit,
     val onWebReload: () -> Unit,
+    val onToggleSecondaryMute: () -> Unit,
     val onToggleDesktop: () -> Unit,
     val onTapAddressBar: () -> Unit,
     val onSendCurrentToPrimary: () -> Unit,
@@ -346,7 +358,11 @@ fun CarTheaterScreen(
 
     val splitEnabled = settings.splitScreenEnabled
     val secondaryMode = settings.secondaryPaneMode
+    val nightDimmer = settings.nightDimmerLevel
     var splitSwapped by remember { mutableStateOf(false) }
+    var primaryWebMuted by remember { mutableStateOf(false) }
+    var secondaryWebMuted by remember { mutableStateOf(false) }
+    var m3uMuted by remember { mutableStateOf(false) }
     var liveTopFraction by remember(settings.splitTopFraction) {
         mutableFloatStateOf(SplitLayoutMath.clampFraction(settings.splitTopFraction))
     }
@@ -533,6 +549,7 @@ fun CarTheaterScreen(
                     isVisible = p.activeTab == CarHubTab.BROWSER,
                     initialUrl = p.carState.currentUrl.ifBlank { p.settings.homeUrl },
                     desktopMode = p.carState.desktopMode,
+                    isMuted = p.primaryWebMuted,
                     zoomPercent = p.carState.webZoomPercent,
                     adBlockEnabled = p.settings.adBlockEnabled,
                     autoFullscreenVideo = p.settings.autoFullscreenVideo,
@@ -584,11 +601,13 @@ fun CarTheaterScreen(
                         localVideos = p.localVideos,
                         activeChannel = p.carState.currentChannel.takeIf { p.carState.mode == CarDisplayMode.M3U_PLAYER },
                         isPlaying = p.carState.isPlaying,
+                        isMuted = p.m3uMuted,
                         aspectMode = p.carState.aspectMode,
                         errorMessage = p.carState.errorMessage,
                         autoReconnectStreams = p.settings.autoReconnectStreams,
                         immersiveFullscreen = p.immersiveFullscreen,
                         viewModel = viewModel,
+                        onToggleMute = p.onToggleM3uMute,
                         onPickLocalVideo = onPickLocalVideo,
                         onPickM3uFile = onPickM3uFile,
                         onPlayChannel = { viewModel.playChannelOnCar(it) },
@@ -638,6 +657,7 @@ fun CarTheaterScreen(
                 secondaryUrl = p.secondaryUrl,
                 secondaryTitle = p.secondaryTitle,
                 secondaryDesktopMode = p.secondaryDesktopMode,
+                secondaryMuted = p.secondaryMuted,
                 secondaryCanGoBack = p.secondaryCanGoBack,
                 secondaryIsLoading = p.secondaryIsLoading,
                 secondaryErrorMessage = p.secondaryErrorMessage,
@@ -661,6 +681,7 @@ fun CarTheaterScreen(
                 onWebBack = p.onWebBack,
                 onWebForward = p.onWebForward,
                 onWebReload = p.onWebReload,
+                onToggleMute = p.onToggleSecondaryMute,
                 onToggleDesktop = p.onToggleDesktop,
                 onTapAddressBar = p.onTapAddressBar,
                 onSendCurrentToPrimary = p.onSendCurrentToPrimary,
@@ -675,11 +696,13 @@ fun CarTheaterScreen(
                         localVideos = p.localVideos,
                         activeChannel = p.carState.currentChannel.takeIf { p.carState.mode == CarDisplayMode.M3U_PLAYER },
                         isPlaying = p.carState.isPlaying,
+                        isMuted = p.m3uMuted,
                         aspectMode = p.carState.aspectMode,
                         errorMessage = p.carState.errorMessage,
                         autoReconnectStreams = p.settings.autoReconnectStreams,
                         immersiveFullscreen = false,
                         viewModel = viewModel,
+                        onToggleMute = p.onToggleM3uMute,
                         onPickLocalVideo = onPickLocalVideo,
                         onPickM3uFile = onPickM3uFile,
                         onPlayChannel = { viewModel.playChannelOnCar(it) },
@@ -705,6 +728,9 @@ fun CarTheaterScreen(
         recentChannelIds = recentChannelIds,
         localVideos = localVideos,
         immersiveFullscreen = immersiveFullscreen,
+        primaryWebMuted = primaryWebMuted,
+        m3uMuted = m3uMuted,
+        onToggleM3uMute = { m3uMuted = !m3uMuted },
         onSelectTab = { activeTab = it },
         onWebViewReady = { webViewRef = it },
         onFullscreenExitHookChanged = { exitHtml5FullscreenCallback = it },
@@ -722,6 +748,7 @@ fun CarTheaterScreen(
         secondaryUrl = secondaryUrl,
         secondaryTitle = secondaryTitle,
         secondaryDesktopMode = secondaryDesktopMode,
+        secondaryMuted = secondaryWebMuted,
         secondaryCanGoBack = secondaryCanGoBack,
         secondaryIsLoading = secondaryIsLoading,
         secondaryErrorMessage = secondaryErrorMessage,
@@ -733,6 +760,8 @@ fun CarTheaterScreen(
         recentChannelIds = recentChannelIds,
         localVideos = localVideos,
         primaryShowsVideoLibrary = activeTab == CarHubTab.VIDEO_LIBRARY,
+        m3uMuted = m3uMuted,
+        onToggleM3uMute = { m3uMuted = !m3uMuted },
         onSelectMode = { viewModel.updateSecondaryPaneMode(it) },
         onCycleRatio = { viewModel.cycleSplitPaneRatio() },
         onSwapPanes = { splitSwapped = !splitSwapped },
@@ -760,6 +789,7 @@ fun CarTheaterScreen(
             if (secondaryWebViewRef?.canGoForward() == true) secondaryWebViewRef?.goForward()
         },
         onWebReload = { secondaryWebViewRef?.reload() },
+        onToggleSecondaryMute = { secondaryWebMuted = !secondaryWebMuted },
         onToggleDesktop = {
             val nextDesktop = !secondaryDesktopMode
             openUrlInSecondary(secondaryUrl, nextDesktop, secondaryTitle)
@@ -797,6 +827,7 @@ fun CarTheaterScreen(
                     CarSegmentedHeaderBar(
                         activeTab = activeTab,
                         splitScreenEnabled = splitEnabled,
+                        nightDimmerLevel = nightDimmer,
                         onSelectTab = { tab ->
                             activeTab = tab
                             if (tab == CarHubTab.BROWSER && carState.mode != CarDisplayMode.WEB) {
@@ -805,6 +836,9 @@ fun CarTheaterScreen(
                         },
                         onToggleSplitScreen = {
                             viewModel.updateSplitScreenEnabled(!splitEnabled)
+                        },
+                        onCycleNightDimmer = {
+                            viewModel.cycleNightDimmerLevel()
                         },
                         onOpenSearch = { showSearchDialog = true },
                         onToggleImmersive = { immersiveFullscreen = true },
@@ -816,12 +850,14 @@ fun CarTheaterScreen(
                             currentTitle = carState.currentTitle,
                             currentUrl = carState.currentUrl,
                             desktopMode = carState.desktopMode,
+                            isMuted = primaryWebMuted,
                             canGoBack = carState.canGoBack,
                             splitScreenEnabled = splitEnabled,
                             onBack = { viewModel.carBridge.webBack() },
                             onForward = { viewModel.carBridge.webForward() },
                             onReload = { viewModel.carBridge.webReload() },
                             onHome = { viewModel.carBridge.webHome() },
+                            onToggleMute = { primaryWebMuted = !primaryWebMuted },
                             onToggleDesktop = {
                                 viewModel.carBridge.openUrl(carState.currentUrl, !carState.desktopMode)
                             },
@@ -974,6 +1010,17 @@ fun CarTheaterScreen(
                             }
                         }
                         IconButton(
+                            onClick = { viewModel.cycleNightDimmerLevel() },
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.DarkMode,
+                                contentDescription = "โหมดกลางคืนลดแสง",
+                                tint = if (nightDimmer != NightDimmerLevel.OFF) EvAmber else Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        IconButton(
                             onClick = {
                                 exitHtml5FullscreenCallback?.invoke()
                                 if (activeTab == CarHubTab.BROWSER && carState.isWebFullscreen) {
@@ -1026,6 +1073,15 @@ fun CarTheaterScreen(
                         )
                     }
                 }
+            }
+
+            // Touch-transparent Night Dimmer overlay (never intercepts taps or drags)
+            if (nightDimmer.overlayAlpha > 0f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = nightDimmer.overlayAlpha))
+                )
             }
         }
     }
@@ -1095,8 +1151,10 @@ private fun SplitDragDividerHandle(
 private fun CarSegmentedHeaderBar(
     activeTab: CarHubTab,
     splitScreenEnabled: Boolean,
+    nightDimmerLevel: NightDimmerLevel,
     onSelectTab: (CarHubTab) -> Unit,
     onToggleSplitScreen: () -> Unit,
+    onCycleNightDimmer: () -> Unit,
     onOpenSearch: () -> Unit,
     onToggleImmersive: () -> Unit,
     onOpenSettings: () -> Unit
@@ -1176,6 +1234,37 @@ private fun CarSegmentedHeaderBar(
                         )
                     }
                 }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(
+                            if (nightDimmerLevel != NightDimmerLevel.OFF) EvAmber.copy(alpha = 0.22f)
+                            else Color.Transparent
+                        )
+                        .clickable(onClick = onCycleNightDimmer)
+                        .padding(horizontal = 7.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.DarkMode,
+                            contentDescription = "ลดแสงกลางคืน",
+                            tint = if (nightDimmerLevel != NightDimmerLevel.OFF) EvAmber else EvTextSecondary,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        if (nightDimmerLevel != NightDimmerLevel.OFF) {
+                            Text(
+                                text = nightDimmerLevel.shortLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = EvAmber,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
                 IconButton(onClick = onOpenSearch, modifier = Modifier.size(36.dp)) {
                     Icon(
                         Icons.Rounded.Search,
@@ -1210,12 +1299,14 @@ private fun BrowserCompactToolbar(
     currentTitle: String,
     currentUrl: String,
     desktopMode: Boolean,
+    isMuted: Boolean,
     canGoBack: Boolean,
     splitScreenEnabled: Boolean,
     onBack: () -> Unit,
     onForward: () -> Unit,
     onReload: () -> Unit,
     onHome: () -> Unit,
+    onToggleMute: () -> Unit,
     onToggleDesktop: () -> Unit,
     onSendToSecondaryOrEv: () -> Unit,
     onTapAddressBar: () -> Unit
@@ -1239,6 +1330,14 @@ private fun BrowserCompactToolbar(
         }
         IconButton(onClick = onHome, modifier = Modifier.size(34.dp)) {
             Icon(Icons.Rounded.Home, contentDescription = "หน้าแรก", modifier = Modifier.size(18.dp))
+        }
+        IconButton(onClick = onToggleMute, modifier = Modifier.size(34.dp)) {
+            Icon(
+                imageVector = if (isMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
+                contentDescription = if (isMuted) "เปิดเสียงจอบน" else "ปิดเสียงจอบน",
+                tint = if (isMuted) EvRose else EvTextSecondary,
+                modifier = Modifier.size(18.dp)
+            )
         }
 
         Surface(
@@ -1674,6 +1773,7 @@ private enum class CarLibraryTab {
 private data class PlayerRenderProps(
     val channel: M3uChannel,
     val aspectMode: VideoAspectMode,
+    val isMuted: Boolean,
     val errorMessage: String?,
     val autoReconnectEnabled: Boolean
 )
@@ -1686,11 +1786,13 @@ private fun VideoLibraryPanel(
     localVideos: List<LocalVideoItem>,
     activeChannel: M3uChannel?,
     isPlaying: Boolean,
+    isMuted: Boolean,
     aspectMode: VideoAspectMode,
     errorMessage: String?,
     autoReconnectStreams: Boolean,
     immersiveFullscreen: Boolean,
     viewModel: MainViewModel,
+    onToggleMute: () -> Unit,
     onPickLocalVideo: () -> Unit,
     onPickM3uFile: () -> Unit,
     onPlayChannel: (M3uChannel) -> Unit,
@@ -1716,6 +1818,7 @@ private fun VideoLibraryPanel(
             TheaterM3uPlayer(
                 channel = props.channel,
                 aspectMode = props.aspectMode,
+                isMuted = props.isMuted,
                 errorMessage = props.errorMessage,
                 autoReconnectEnabled = props.autoReconnectEnabled,
                 viewModel = viewModel
@@ -1744,6 +1847,7 @@ private fun VideoLibraryPanel(
                             PlayerRenderProps(
                                 channel = activeChannel,
                                 aspectMode = aspectMode,
+                                isMuted = isMuted,
                                 errorMessage = errorMessage,
                                 autoReconnectEnabled = autoReconnectStreams
                             )
@@ -1786,6 +1890,13 @@ private fun VideoLibraryPanel(
                             }
                             IconButton(onClick = { viewModel.carBridge.playNextChannel() }, modifier = Modifier.size(34.dp)) {
                                 Icon(Icons.Rounded.SkipNext, contentDescription = "ถัดไป")
+                            }
+                            IconButton(onClick = onToggleMute, modifier = Modifier.size(34.dp)) {
+                                Icon(
+                                    imageVector = if (isMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
+                                    contentDescription = if (isMuted) "เปิดเสียง M3U" else "ปิดเสียง M3U",
+                                    tint = if (isMuted) EvRose else EvTextSecondary
+                                )
                             }
                             IconButton(onClick = { viewModel.carBridge.cycleAspectMode() }, modifier = Modifier.size(34.dp)) {
                                 Icon(Icons.Rounded.AspectRatio, contentDescription = "สัดส่วนภาพ")
@@ -2138,6 +2249,7 @@ private fun TheaterWebBrowser(
     isVisible: Boolean,
     initialUrl: String,
     desktopMode: Boolean,
+    isMuted: Boolean,
     zoomPercent: Int,
     adBlockEnabled: Boolean,
     autoFullscreenVideo: Boolean,
@@ -2157,6 +2269,12 @@ private fun TheaterWebBrowser(
     val adBlockFlag = remember { AtomicBoolean(adBlockEnabled) }
     val autoFsFlag = remember { AtomicBoolean(autoFullscreenVideo) }
     val blockPopupsFlag = remember { AtomicBoolean(blockPopups) }
+    val mutedFlag = remember { AtomicBoolean(isMuted) }
+
+    LaunchedEffect(isMuted, webViewInstance) {
+        mutedFlag.set(isMuted)
+        webViewInstance?.evaluateJavascript(WebAdBlocker.applyPaneMuteJs(isMuted), null)
+    }
 
     LaunchedEffect(adBlockEnabled, autoFullscreenVideo, blockPopups) {
         adBlockFlag.set(adBlockEnabled)
@@ -2395,6 +2513,7 @@ private fun TheaterWebBrowser(
                         if (adBlockFlag.get()) {
                             view?.evaluateJavascript(WebAdBlocker.cosmeticAdCleanJs(), null)
                         }
+                        view?.evaluateJavascript(WebAdBlocker.applyPaneMuteJs(mutedFlag.get()), null)
                         viewModel.recordCarWebHistory(
                             title = title,
                             url = finalUrl,
@@ -2427,6 +2546,7 @@ private fun TheaterWebBrowser(
                             )
                         }
                         val title = view?.title?.takeIf { it.isNotBlank() } ?: current
+                        view?.evaluateJavascript(WebAdBlocker.applyPaneMuteJs(mutedFlag.get()), null)
                         viewModel.recordCarWebHistory(
                             title = title,
                             url = current,
@@ -2549,6 +2669,7 @@ private fun TheaterWebBrowser(
 private fun TheaterM3uPlayer(
     channel: M3uChannel,
     aspectMode: VideoAspectMode,
+    isMuted: Boolean,
     errorMessage: String?,
     autoReconnectEnabled: Boolean,
     viewModel: MainViewModel
@@ -2592,12 +2713,22 @@ private fun TheaterM3uPlayer(
         }
 
         builder.build().apply {
-            setAudioAttributes(audioAttrs, true)
+            setAudioAttributes(audioAttrs, !isMuted)
+            volume = if (isMuted) 0f else 1f
             setHandleAudioBecomingNoisy(true)
             setMediaItem(MediaItem.fromUri(channel.url))
             prepare()
             playWhenReady = true
         }
+    }
+
+    LaunchedEffect(exoPlayer, isMuted) {
+        val audioAttrs = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+            .build()
+        exoPlayer.setAudioAttributes(audioAttrs, !isMuted)
+        exoPlayer.volume = if (isMuted) 0f else 1f
     }
 
     fun triggerImmediateReconnect(resetAttempts: Boolean) {

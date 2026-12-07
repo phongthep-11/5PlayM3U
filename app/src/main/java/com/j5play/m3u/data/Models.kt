@@ -73,6 +73,24 @@ enum class SecondaryPaneMode(val label: String) {
     APPS_HUB("ทางลัด")
 }
 
+enum class NightDimmerLevel(
+    val label: String,
+    val shortLabel: String,
+    val overlayAlpha: Float
+) {
+    OFF("ปิด (สว่างปกติ)", "ปกติ", 0.0f),
+    LOW("ลดแสง 25%", "25%", 0.25f),
+    MEDIUM("ลดแสง 45%", "45%", 0.45f),
+    DEEP("มืดพิเศษ 65%", "65%", 0.65f);
+
+    fun next(): NightDimmerLevel = when (this) {
+        OFF -> LOW
+        LOW -> MEDIUM
+        MEDIUM -> DEEP
+        DEEP -> OFF
+    }
+}
+
 data class LocalVideoItem(
     val id: String = UUID.randomUUID().toString(),
     val title: String,
@@ -134,7 +152,8 @@ data class AppSettings(
     val splitPaneRatio: SplitPaneRatio = SplitPaneRatio.COMPACT_TOP,
     val splitTopFraction: Float = SplitPaneRatio.COMPACT_TOP.topWeight,
     val secondaryPaneMode: SecondaryPaneMode = SecondaryPaneMode.WEB2,
-    val secondaryWebUrl: String = "https://www.google.com/maps"
+    val secondaryWebUrl: String = "https://www.google.com/maps",
+    val nightDimmerLevel: NightDimmerLevel = NightDimmerLevel.OFF
 )
 
 data class CarRuntimeState(

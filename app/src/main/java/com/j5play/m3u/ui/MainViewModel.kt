@@ -18,6 +18,7 @@ import com.j5play.m3u.data.LocalVideoItem
 import com.j5play.m3u.data.M3uChannel
 import com.j5play.m3u.data.M3uNetworkFetcher
 import com.j5play.m3u.data.M3uPlaylistSource
+import com.j5play.m3u.data.NightDimmerLevel
 import com.j5play.m3u.data.SecondaryPaneMode
 import com.j5play.m3u.data.SplitLayoutMath
 import com.j5play.m3u.data.SplitPaneRatio
@@ -482,6 +483,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (clean.isEmpty()) return
         val resolved = WebAdBlocker.resolveUrlOrYouTubeSearch(clean)
         repository.updateSettings { it.copy(secondaryWebUrl = resolved) }
+    }
+
+    fun updateNightDimmerLevel(level: NightDimmerLevel) {
+        repository.updateSettings { it.copy(nightDimmerLevel = level) }
+    }
+
+    fun cycleNightDimmerLevel() {
+        val next = settings.value.nightDimmerLevel.next()
+        repository.updateSettings { it.copy(nightDimmerLevel = next) }
     }
 
     // ---- Phone Preview ----

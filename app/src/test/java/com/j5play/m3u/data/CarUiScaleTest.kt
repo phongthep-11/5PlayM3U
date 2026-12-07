@@ -59,4 +59,18 @@ class CarUiScaleTest {
         assertEquals("50:50", SplitLayoutMath.formatRatioLabel(0.50f))
         assertEquals("75:25", SplitLayoutMath.formatRatioLabel(0.99f))
     }
+
+    @Test
+    fun nightDimmerLevelCyclesAndCapsAlphaSafely() {
+        assertEquals(NightDimmerLevel.LOW, NightDimmerLevel.OFF.next())
+        assertEquals(NightDimmerLevel.MEDIUM, NightDimmerLevel.LOW.next())
+        assertEquals(NightDimmerLevel.DEEP, NightDimmerLevel.MEDIUM.next())
+        assertEquals(NightDimmerLevel.OFF, NightDimmerLevel.DEEP.next())
+
+        assertEquals(0.0f, NightDimmerLevel.OFF.overlayAlpha, 0.001f)
+        NightDimmerLevel.entries.forEach { level ->
+            assertTrue("Dimmer alpha must stay <= 0.70 so screen remains readable", level.overlayAlpha in 0f..0.70f)
+        }
+        assertEquals(NightDimmerLevel.OFF, AppSettings().nightDimmerLevel)
+    }
 }

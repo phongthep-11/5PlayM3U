@@ -46,6 +46,7 @@ import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.DirectionsCar
@@ -130,6 +131,7 @@ import com.j5play.m3u.data.CarUiScale
 import com.j5play.m3u.data.LocalVideoItem
 import com.j5play.m3u.data.M3uChannel
 import com.j5play.m3u.data.M3uPlaylistSource
+import com.j5play.m3u.data.NightDimmerLevel
 import com.j5play.m3u.data.SplitPaneRatio
 import com.j5play.m3u.data.WebHistoryItem
 import com.j5play.m3u.ui.components.ChannelLogoAvatar
@@ -431,6 +433,7 @@ fun J5AppScreen(
                         onCarUiScaleChanged = { viewModel.updateCarUiScale(it) },
                         onSplitScreenChanged = { viewModel.updateSplitScreenEnabled(it) },
                         onSplitRatioChanged = { viewModel.updateSplitPaneRatio(it) },
+                        onNightDimmerChanged = { viewModel.updateNightDimmerLevel(it) },
                         onZoomChanged = { viewModel.updateDefaultZoom(it) },
                         onDesktopChanged = { viewModel.updateDefaultDesktopMode(it) },
                         onBlockPopupsChanged = { viewModel.updateBlockPopups(it) },
@@ -1614,6 +1617,7 @@ private fun SettingsTab(
     onCarUiScaleChanged: (CarUiScale) -> Unit,
     onSplitScreenChanged: (Boolean) -> Unit,
     onSplitRatioChanged: (SplitPaneRatio) -> Unit,
+    onNightDimmerChanged: (NightDimmerLevel) -> Unit,
     onZoomChanged: (Int) -> Unit,
     onDesktopChanged: (Boolean) -> Unit,
     onBlockPopupsChanged: (Boolean) -> Unit,
@@ -1803,6 +1807,30 @@ private fun SettingsTab(
                     )
                 }
             }
+            Spacer(Modifier.height(14.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconWell(icon = Icons.Rounded.DarkMode, tint = EvAmber, size = 34.dp, iconSize = 18.dp)
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text(
+                        text = "โหมดกลางคืนลดแสงจอ (Night Dimmer)",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = EvTextPrimary
+                    )
+                    Text(
+                        text = "ลดความจ้าหน้าจอตอนกลางคืนโดยยังแตะควบคุมได้ปกติ",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = EvTextSecondary
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            SegmentedPillRow(
+                items = NightDimmerLevel.entries,
+                selectedItem = settings.nightDimmerLevel,
+                labelProvider = { it.shortLabel },
+                onSelect = onNightDimmerChanged
+            )
         }
 
         // 3. Grouped Browser Preferences (Apple Settings style)

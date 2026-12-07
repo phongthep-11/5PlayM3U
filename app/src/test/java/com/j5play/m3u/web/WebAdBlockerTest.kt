@@ -66,4 +66,15 @@ class WebAdBlockerTest {
         assertFalse(WebAdBlocker.isTrustedLocationOrigin(""))
         assertFalse(WebAdBlocker.isTrustedLocationOrigin(null))
     }
+
+    @Test
+    fun buildsPerPaneMuteJsForBothMutedAndUnmutedStates() {
+        val muteJs = WebAdBlocker.applyPaneMuteJs(muted = true)
+        assertTrue(muteJs.contains("window.__j5PaneMuted = true"))
+        assertTrue(muteJs.contains("__j5MuteGuardInstalled"))
+        assertTrue(muteJs.contains("MutationObserver"))
+
+        val unmuteJs = WebAdBlocker.applyPaneMuteJs(muted = false)
+        assertTrue(unmuteJs.contains("window.__j5PaneMuted = false"))
+    }
 }

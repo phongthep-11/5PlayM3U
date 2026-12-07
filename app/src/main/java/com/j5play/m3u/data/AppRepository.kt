@@ -767,6 +767,9 @@ class AppRepository(context: Context) {
             val secondaryMode = runCatching {
                 SecondaryPaneMode.valueOf(obj.optString("secondaryPaneMode", SecondaryPaneMode.WEB2.name))
             }.getOrDefault(SecondaryPaneMode.WEB2)
+            val nightDimmer = runCatching {
+                NightDimmerLevel.valueOf(obj.optString("nightDimmerLevel", NightDimmerLevel.OFF.name))
+            }.getOrDefault(NightDimmerLevel.OFF)
 
             AppSettings(
                 homeUrl = obj.optString("homeUrl", "https://m.youtube.com"),
@@ -788,7 +791,8 @@ class AppRepository(context: Context) {
                 ),
                 secondaryPaneMode = secondaryMode,
                 secondaryWebUrl = obj.optString("secondaryWebUrl", "https://www.google.com/maps")
-                    .ifBlank { "https://www.google.com/maps" }
+                    .ifBlank { "https://www.google.com/maps" },
+                nightDimmerLevel = nightDimmer
             )
         } catch (_: Exception) {
             AppSettings()
@@ -814,6 +818,7 @@ class AppRepository(context: Context) {
             put("splitTopFraction", SplitLayoutMath.clampFraction(s.splitTopFraction).toDouble())
             put("secondaryPaneMode", s.secondaryPaneMode.name)
             put("secondaryWebUrl", s.secondaryWebUrl)
+            put("nightDimmerLevel", s.nightDimmerLevel.name)
         }
         writeTextAtomic(settingsFile, obj.toString())
     }
