@@ -4,10 +4,15 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Deep obsidian automotive cockpit background -->
     <path
-        android:fillColor="#0B1220"
+        android:fillColor="#080E1A"
         android:pathData="M0,0h108v108h-108z" />
+    <!-- Subtle diagonal cockpit glow panel -->
     <path
-        android:fillColor="#11223A"
-        android:pathData="M0,68 L108,32 L108,108 L0,108 Z" />
+        android:fillColor="#0E1C33"
+        android:pathData="M0,74 L108,28 L108,108 L0,108 Z" />
+    <path
+        android:fillColor="#132948"
+        android:pathData="M0,92 L108,58 L108,108 L0,108 Z" />
 </vector>

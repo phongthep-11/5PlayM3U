@@ -93,6 +93,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -712,21 +713,32 @@ private fun ServicesHubPanel(
     }
 
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = 140.dp),
+        columns = GridCells.Adaptive(minSize = 144.dp),
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF070B12)),
-        contentPadding = PaddingValues(14.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .background(Color(0xFF06090F)),
+        contentPadding = PaddingValues(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         items(featuredServiceTiles, key = { it.id }) { tile ->
             Box(
                 modifier = Modifier
-                    .height(92.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(tile.cardColor)
-                    .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
+                    .height(98.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                tile.cardColor.copy(alpha = 0.95f),
+                                Color(0xFF0D1320)
+                            )
+                        )
+                    )
+                    .border(
+                        1.dp,
+                        tile.badgeColor.copy(alpha = 0.22f),
+                        RoundedCornerShape(20.dp)
+                    )
                     .clickable {
                         onOpenServiceUrl(
                             tile.url,
@@ -743,7 +755,7 @@ private fun ServicesHubPanel(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(40.dp)
                             .clip(CircleShape)
                             .background(tile.badgeColor),
                         contentAlignment = Alignment.Center
@@ -752,7 +764,7 @@ private fun ServicesHubPanel(
                             imageVector = tile.icon,
                             contentDescription = tile.title,
                             tint = Color.Black,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                     Spacer(Modifier.height(8.dp))

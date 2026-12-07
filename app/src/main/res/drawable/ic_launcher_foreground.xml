@@ -4,18 +4,28 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Outer neon EV ring -->
+    <!-- Sleek rounded automotive display bezel -->
     <path
-        android:fillColor="#00000000"
-        android:pathData="M54,24 A30,30 0 1,1 53.99,24 Z"
-        android:strokeWidth="4.5"
-        android:strokeColor="#22D3EE" />
-    <!-- Play triangle -->
+        android:fillColor="#0E1B2E"
+        android:pathData="M24,32 C24,26.5 28.5,22 34,22 L74,22 C79.5,22 84,26.5 84,32 L84,76 C84,81.5 79.5,86 74,86 L34,86 C28.5,86 24,81.5 24,76 Z"
+        android:strokeWidth="3.2"
+        android:strokeColor="#38BDF8" />
+    <!-- Left CarPlay/Android Auto sidebar accent bar -->
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M30,32 C30,29.8 31.8,28 34,28 L38,28 C40.2,28 42,29.8 42,32 L42,76 C42,78.2 40.2,80 38,80 L34,80 C31.8,80 30,78.2 30,76 Z" />
+    <!-- Sidebar indicator dots -->
+    <path
+        android:fillColor="#080E1A"
+        android:pathData="M36,41 m-2.3,0 a2.3,2.3 0 1,0 4.6,0 a2.3,2.3 0 1,0 -4.6,0" />
+    <path
+        android:fillColor="#080E1A"
+        android:pathData="M36,54 m-2.3,0 a2.3,2.3 0 1,0 4.6,0 a2.3,2.3 0 1,0 -4.6,0" />
+    <path
+        android:fillColor="#080E1A"
+        android:pathData="M36,67 m-2.3,0 a2.3,2.3 0 1,0 4.6,0 a2.3,2.3 0 1,0 -4.6,0" />
+    <!-- Bold Play Emblem inside main car display -->
     <path
         android:fillColor="#38BDF8"
-        android:pathData="M46,38 L72,54 L46,70 Z" />
-    <!-- Accent highlight bar -->
-    <path
-        android:fillColor="#A5F3FC"
-        android:pathData="M42,38 L46,38 L46,70 L42,70 Z" />
+        android:pathData="M52,40 L74,54 L52,68 Z" />
 </vector>

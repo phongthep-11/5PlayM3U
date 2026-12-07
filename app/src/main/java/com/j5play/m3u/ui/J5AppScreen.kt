@@ -6,7 +6,9 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -18,24 +20,34 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Cast
+import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.DirectionsCar
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
@@ -45,6 +57,7 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -53,25 +66,23 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.TextFields
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VideoFile
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
@@ -80,8 +91,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -93,12 +102,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.j5play.m3u.BuildConfig
 import com.j5play.m3u.car.AndroidAutoDiagnostics
 import com.j5play.m3u.data.AppSettings
 import com.j5play.m3u.data.BookmarkItem
@@ -109,25 +120,63 @@ import com.j5play.m3u.data.LocalVideoItem
 import com.j5play.m3u.data.M3uChannel
 import com.j5play.m3u.data.M3uPlaylistSource
 import com.j5play.m3u.data.WebHistoryItem
-import com.j5play.m3u.updater.AppUpdateManager
-import com.j5play.m3u.updater.ReleaseUpdateInfo
-import com.j5play.m3u.updater.UpdateUiState
+import com.j5play.m3u.ui.components.GlassCard
+import com.j5play.m3u.ui.components.IconWell
+import com.j5play.m3u.ui.components.SectionHeader
+import com.j5play.m3u.ui.components.SegmentedPillRow
+import com.j5play.m3u.ui.components.SettingRowItem
+import com.j5play.m3u.ui.components.StatusPillBadge
+import com.j5play.m3u.ui.components.SubtleDivider
 import com.j5play.m3u.ui.theme.EvAmber
 import com.j5play.m3u.ui.theme.EvBgDeep
+import com.j5play.m3u.ui.theme.EvBlue
+import com.j5play.m3u.ui.theme.EvBorderHighlight
+import com.j5play.m3u.ui.theme.EvBorderSubtle
 import com.j5play.m3u.ui.theme.EvCyan
 import com.j5play.m3u.ui.theme.EvEmerald
+import com.j5play.m3u.ui.theme.EvIndigo
+import com.j5play.m3u.ui.theme.EvRose
 import com.j5play.m3u.ui.theme.EvSurface
+import com.j5play.m3u.ui.theme.EvSurfaceElevated
 import com.j5play.m3u.ui.theme.EvSurfaceHigh
+import com.j5play.m3u.ui.theme.EvTextMuted
+import com.j5play.m3u.ui.theme.EvTextPrimary
 import com.j5play.m3u.ui.theme.EvTextSecondary
+import com.j5play.m3u.updater.ReleaseUpdateInfo
+import com.j5play.m3u.updater.UpdateUiState
 
-private enum class AppTab(val label: String) {
-    WEB("เว็บ / YouTube"),
-    M3U("ช่อง M3U"),
-    REMOTE("รีโมทจอรถ"),
-    GUIDE("ตั้งค่า & คู่มือ")
+private enum class AppTab(val label: String, val icon: ImageVector) {
+    HOME("หน้าหลัก", Icons.Rounded.Home),
+    LIBRARY("คลังสื่อ", Icons.Rounded.VideoLibrary),
+    REMOTE("รีโมท", Icons.Rounded.Gamepad),
+    SETTINGS("ตั้งค่า", Icons.Rounded.Settings)
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+private enum class LibraryFilter(val label: String) {
+    CHANNELS("ช่อง M3U"),
+    LOCAL("วิดีโอ"),
+    PLAYLISTS("เพลย์ลิสต์")
+}
+
+private data class QuickPortal(
+    val title: String,
+    val url: String,
+    val tint: Color,
+    val icon: ImageVector,
+    val desktop: Boolean = false
+)
+
+private val homeQuickPortals = listOf(
+    QuickPortal("YouTube", "https://m.youtube.com", Color(0xFFFF0033), Icons.Rounded.PlayArrow),
+    QuickPortal("Spotify", "https://open.spotify.com", Color(0xFF1ED760), Icons.Rounded.MusicNote, desktop = true),
+    QuickPortal("YT Music", "https://music.youtube.com", Color(0xFFFF2E55), Icons.Rounded.MusicNote),
+    QuickPortal("TikTok", "https://www.tiktok.com", Color(0xFF25F4EE), Icons.Rounded.MusicNote),
+    QuickPortal("Thai PBS", "https://www.thaipbs.or.th/live", Color(0xFFF97316), Icons.Rounded.LiveTv),
+    QuickPortal("3Plus", "https://ch3plus.com/live", Color(0xFF38BDF8), Icons.Rounded.LiveTv),
+    QuickPortal("Twitch", "https://m.twitch.tv", Color(0xFF9146FF), Icons.Rounded.LiveTv),
+    QuickPortal("Google", "https://www.google.com", Color(0xFF60A5FA), Icons.Rounded.Search)
+)
+
 @Composable
 fun J5AppScreen(
     viewModel: MainViewModel,
@@ -146,7 +195,7 @@ fun J5AppScreen(
     val previewTarget by viewModel.previewTarget.collectAsState()
     val updateState by viewModel.updateState.collectAsState()
 
-    var selectedTab by remember { mutableStateOf(AppTab.WEB) }
+    var selectedTab by remember { mutableStateOf(AppTab.HOME) }
     var showUpdateDialogFor by remember { mutableStateOf<ReleaseUpdateInfo?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -182,83 +231,72 @@ fun J5AppScreen(
         containerColor = EvBgDeep,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            Column {
-                TopAppBar(
-                    title = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(EvBgDeep)
+                    .statusBarsPadding()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(
+                                    Brush.linearGradient(listOf(EvCyan, EvIndigo))
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
                             Icon(
                                 imageVector = Icons.Rounded.DirectionsCar,
                                 contentDescription = null,
-                                tint = EvCyan,
-                                modifier = Modifier.size(26.dp)
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
                             )
-                            Spacer(Modifier.width(10.dp))
-                            Column {
-                                Text(
-                                    text = "J5PlayM3U",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = "Android Auto YouTube & IPTV • ใช้ขณะจอดรถ",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = EvTextSecondary
-                                )
-                            }
                         }
-                    },
-                    actions = {
-                        FilledTonalButton(
-                            onClick = { onEnterTheaterMode(CarHubTab.SERVICES) },
-                            modifier = Modifier.padding(end = 8.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Icon(
-                                Icons.Rounded.Fullscreen,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                text = "J5PlayM3U",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = EvTextPrimary
                             )
-                            Spacer(Modifier.width(4.dp))
-                            Text("Car Browser", style = MaterialTheme.typography.labelMedium)
+                            Text(
+                                text = "Car Browser & IPTV",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = EvTextMuted
+                            )
                         }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = EvSurface)
-                )
+                    }
+
+                    StatusPillBadge(
+                        text = if (carState.isCarConnected) "เชื่อมต่อจอรถแล้ว" else "พร้อมขึ้นจอรถ",
+                        dotColor = if (carState.isCarConnected) EvEmerald else EvCyan
+                    )
+                }
+
                 if (isBusy) {
                     LinearProgressIndicator(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(2.dp),
                         color = EvCyan
                     )
                 }
             }
         },
         bottomBar = {
-            NavigationBar(containerColor = EvSurface) {
-                NavigationBarItem(
-                    selected = selectedTab == AppTab.WEB,
-                    onClick = { selectedTab = AppTab.WEB },
-                    icon = { Icon(Icons.Rounded.Language, contentDescription = null) },
-                    label = { Text(AppTab.WEB.label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
-                )
-                NavigationBarItem(
-                    selected = selectedTab == AppTab.M3U,
-                    onClick = { selectedTab = AppTab.M3U },
-                    icon = { Icon(Icons.Rounded.LiveTv, contentDescription = null) },
-                    label = { Text(AppTab.M3U.label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
-                )
-                NavigationBarItem(
-                    selected = selectedTab == AppTab.REMOTE,
-                    onClick = { selectedTab = AppTab.REMOTE },
-                    icon = { Icon(Icons.Rounded.Gamepad, contentDescription = null) },
-                    label = { Text(AppTab.REMOTE.label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
-                )
-                NavigationBarItem(
-                    selected = selectedTab == AppTab.GUIDE,
-                    onClick = { selectedTab = AppTab.GUIDE },
-                    icon = { Icon(Icons.Rounded.Settings, contentDescription = null) },
-                    label = { Text(AppTab.GUIDE.label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
-                )
-            }
+            FloatingGlassBottomBar(
+                selectedTab = selectedTab,
+                onSelect = { selectedTab = it }
+            )
         }
     ) { innerPadding ->
         Column(
@@ -266,13 +304,6 @@ fun J5AppScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            CarStatusBanner(
-                carState = carState,
-                onPlayPause = { viewModel.carBridge.togglePlayPause() },
-                onBack = { viewModel.carBridge.webBack() },
-                onReload = { viewModel.carBridge.webReload() }
-            )
-
             CloudUpdateBanner(
                 updateState = updateState,
                 onOpenDetails = { showUpdateDialogFor = it },
@@ -285,15 +316,23 @@ fun J5AppScreen(
                     .weight(1f)
             ) {
                 when (selectedTab) {
-                    AppTab.WEB -> WebBookmarksTab(
+                    AppTab.HOME -> HomeTab(
                         bookmarks = bookmarks,
                         webHistory = webHistory,
+                        channelCount = channels.size,
+                        localVideoCount = localVideos.size,
                         defaultDesktopMode = settings.defaultDesktopMode,
-                        blockedAdsCount = carState.blockedAdsCount,
                         adBlockEnabled = settings.adBlockEnabled,
-                        onSearchYouTube = { viewModel.searchYouTubeOnCar(it) },
-                        onPreviewYouTubeSearch = { viewModel.previewYouTubeSearch(it) },
-                        onSendUrl = { url, desktop, title -> viewModel.sendUrlToCar(url, desktop, title) },
+                        blockedAdsCount = carState.blockedAdsCount,
+                        onLaunchCarBrowser = { onEnterTheaterMode(it) },
+                        onOpenPortal = { url, title, desktop ->
+                            viewModel.sendUrlToCar(url, desktop, title)
+                            onEnterTheaterMode(CarHubTab.BROWSER)
+                        },
+                        onSendUrl = { url, desktop, title ->
+                            viewModel.sendUrlToCar(url, desktop, title)
+                            onEnterTheaterMode(CarHubTab.BROWSER)
+                        },
                         onPreviewUrl = { url, title, desktop -> viewModel.openWebPreview(url, title, desktop) },
                         onAddBookmark = { t, u, c, d -> viewModel.addBookmark(t, u, c, d) },
                         onDeleteBookmark = { viewModel.deleteBookmark(it) },
@@ -302,7 +341,7 @@ fun J5AppScreen(
                         onClearHistory = { viewModel.clearWebHistory() }
                     )
 
-                    AppTab.M3U -> M3uPlaylistsTab(
+                    AppTab.LIBRARY -> MediaLibraryTab(
                         playlists = playlists,
                         channels = channels,
                         localVideos = localVideos,
@@ -313,7 +352,10 @@ fun J5AppScreen(
                         onAddSingle = { name, url, group -> viewModel.addSingleChannel(name, url, group) },
                         onRefreshPlaylist = { viewModel.refreshPlaylist(it) },
                         onDeletePlaylist = { viewModel.deletePlaylist(it) },
-                        onPlayChannelOnCar = { viewModel.playChannelOnCar(it) },
+                        onPlayChannelInTheater = {
+                            viewModel.playChannelOnCar(it)
+                            onEnterTheaterMode(CarHubTab.VIDEO_LIBRARY)
+                        },
                         onPreviewChannel = { viewModel.openChannelPreview(it) },
                         onPlayLocalVideo = {
                             viewModel.playLocalVideo(it)
@@ -324,6 +366,14 @@ fun J5AppScreen(
 
                     AppTab.REMOTE -> CarRemoteTab(
                         carState = carState,
+                        onOpenTheater = {
+                            val target = if (carState.mode == CarDisplayMode.M3U_PLAYER) {
+                                CarHubTab.VIDEO_LIBRARY
+                            } else {
+                                CarHubTab.BROWSER
+                            }
+                            onEnterTheaterMode(target)
+                        },
                         onSwitchWeb = { viewModel.carBridge.switchToWeb() },
                         onSwitchM3u = { viewModel.carBridge.switchToM3uOrFirst() },
                         onBack = { viewModel.carBridge.webBack() },
@@ -342,7 +392,7 @@ fun J5AppScreen(
                         onCycleAspect = { viewModel.carBridge.cycleAspectMode() }
                     )
 
-                    AppTab.GUIDE -> SettingsAndGuideTab(
+                    AppTab.SETTINGS -> SettingsTab(
                         settings = settings,
                         carState = carState,
                         updateState = updateState,
@@ -366,104 +416,73 @@ fun J5AppScreen(
 }
 
 @Composable
-private fun CarStatusBanner(
-    carState: CarRuntimeState,
-    onPlayPause: () -> Unit,
-    onBack: () -> Unit,
-    onReload: () -> Unit
+private fun FloatingGlassBottomBar(
+    selectedTab: AppTab,
+    onSelect: (AppTab) -> Unit
 ) {
-    Card(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        colors = CardDefaults.cardColors(containerColor = EvSurface),
-        shape = RoundedCornerShape(16.dp)
+            .background(EvBgDeep)
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 10.dp)
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp)
+                .clip(RoundedCornerShape(26.dp))
+                .background(EvSurfaceElevated.copy(alpha = 0.96f))
+                .border(1.dp, EvBorderSubtle, RoundedCornerShape(26.dp))
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
+            AppTab.entries.forEach { tab ->
+                val selected = tab == selectedTab
+                Column(
                     modifier = Modifier
-                        .size(10.dp)
-                        .clip(CircleShape)
-                        .background(if (carState.isCarConnected) EvEmerald else EvAmber)
-                )
-                Spacer(Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (carState.isCarConnected) {
-                            "เชื่อมต่อจอรถแล้ว (${carState.surfaceInfo})"
-                        } else {
-                            "พร้อมใช้งาน • รอเชื่อมต่อ Android Auto"
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (carState.isCarConnected) EvEmerald else EvAmber,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        .weight(1f)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(if (selected) Color(0xFF1A2D48) else Color.Transparent)
+                        .clickable { onSelect(tab) }
+                        .padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(
+                        imageVector = tab.icon,
+                        contentDescription = tab.label,
+                        tint = if (selected) EvCyan else EvTextMuted,
+                        modifier = Modifier.size(21.dp)
                     )
-                    val nowPlaying = when (carState.mode) {
-                        CarDisplayMode.WEB -> "เว็บ: ${carState.currentTitle.ifBlank { carState.currentUrl }}"
-                        CarDisplayMode.M3U_PLAYER -> "M3U: ${carState.currentChannel?.name ?: "ยังไม่ได้เลือกช่อง"}"
-                    }
+                    Spacer(Modifier.height(3.dp))
                     Text(
-                        text = nowPlaying,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = EvTextSecondary,
+                        text = tab.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (selected) EvTextPrimary else EvTextMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                if (carState.mode == CarDisplayMode.M3U_PLAYER) {
-                    IconButton(onClick = onPlayPause) {
-                        Icon(
-                            imageVector = if (carState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = "เล่น/หยุด",
-                            tint = EvCyan
-                        )
-                    }
-                } else {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "ย้อนกลับ", tint = EvCyan)
-                    }
-                }
-                IconButton(onClick = onReload) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = "รีโหลด", tint = EvCyan)
-                }
-            }
-            if (!carState.errorMessage.isNullOrBlank()) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "ข้อผิดพลาดจอรถ: ${carState.errorMessage}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.error,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
         }
     }
 }
 
 // =========================================================================
-// TAB 1: WEB & YOUTUBE BOOKMARKS
+// TAB 1: HOME (Hero Car Browser Launch + Smart Search + Branded Services + Bookmarks/History)
 // =========================================================================
 
 @Composable
-private fun WebBookmarksTab(
+private fun HomeTab(
     bookmarks: List<BookmarkItem>,
     webHistory: List<WebHistoryItem>,
+    channelCount: Int,
+    localVideoCount: Int,
     defaultDesktopMode: Boolean,
-    blockedAdsCount: Int,
     adBlockEnabled: Boolean,
-    onSearchYouTube: (String) -> Unit,
-    onPreviewYouTubeSearch: (String) -> Unit,
+    blockedAdsCount: Int,
+    onLaunchCarBrowser: (CarHubTab) -> Unit,
+    onOpenPortal: (url: String, title: String, desktop: Boolean) -> Unit,
     onSendUrl: (String, Boolean, String?) -> Unit,
     onPreviewUrl: (String, String, Boolean) -> Unit,
     onAddBookmark: (String, String, String, Boolean) -> Unit,
@@ -472,11 +491,10 @@ private fun WebBookmarksTab(
     onDeleteHistory: (String) -> Unit,
     onClearHistory: () -> Unit
 ) {
-    var youtubeQuery by remember { mutableStateOf("") }
-    var quickUrl by remember { mutableStateOf("https://m.youtube.com") }
+    var searchInput by remember { mutableStateOf("") }
     var desktopMode by remember(defaultDesktopMode) { mutableStateOf(defaultDesktopMode) }
     var showAddDialog by remember { mutableStateOf(false) }
-    var showHistorySection by remember { mutableStateOf(false) }
+    var showHistory by remember { mutableStateOf(false) }
 
     if (showAddDialog) {
         AddBookmarkDialog(
@@ -490,216 +508,298 @@ private fun WebBookmarksTab(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // YouTube Quick Search Card
+        // Hero Flagship Car Browser Launcher Card
         item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = EvSurface),
-                shape = RoundedCornerShape(16.dp)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(
+                        Brush.linearGradient(
+                            listOf(Color(0xFF0F294A), Color(0xFF1A224B), Color(0xFF0C1526))
+                        )
+                    )
+                    .border(1.dp, EvBorderHighlight, RoundedCornerShape(24.dp))
+                    .clickable { onLaunchCarBrowser(CarHubTab.SERVICES) }
+                    .padding(18.dp)
             ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "Car Browser",
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = Color.White
+                            )
+                            if (adBlockEnabled) {
+                                Spacer(Modifier.width(8.dp))
+                                Surface(
+                                    color = EvEmerald.copy(alpha = 0.16f),
+                                    shape = RoundedCornerShape(8.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Shield,
+                                            contentDescription = null,
+                                            tint = EvEmerald,
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                        Spacer(Modifier.width(3.dp))
+                                        Text(
+                                            text = if (blockedAdsCount > 0) "AdBlock $blockedAdsCount" else "AdBlock",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = EvEmerald
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "ค้นหา YouTube ส่งขึ้นจอรถ",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
+                            text = "YouTube • ทีวี M3U ($channelCount ช่อง) • วิดีโอ ($localVideoCount)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFFCBD5E1)
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            text = "แตะเพื่อเปิดโหมดเต็มจอสำหรับรถ →",
+                            style = MaterialTheme.typography.labelLarge,
                             color = EvCyan
                         )
-                        if (adBlockEnabled) {
-                            Surface(
-                                color = Color(0xFF0E3346),
-                                shape = RoundedCornerShape(8.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(52.dp)
+                            .clip(CircleShape)
+                            .background(Brush.linearGradient(listOf(EvCyan, EvIndigo))),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Fullscreen,
+                            contentDescription = "เปิด Car Browser",
+                            tint = Color.White,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Unified Smart Search / URL Pill Bar
+        item {
+            GlassCard(contentPadding = 12.dp, cornerRadius = 22.dp) {
+                OutlinedTextField(
+                    value = searchInput,
+                    onValueChange = { searchInput = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text("ค้นหา YouTube หรือวางลิงก์เว็บ...", color = EvTextMuted) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = EvCyan) },
+                    trailingIcon = {
+                        if (searchInput.isNotBlank()) {
+                            IconButton(onClick = { onSendUrl(searchInput, desktopMode, null) }) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clip(CircleShape)
+                                        .background(EvCyan),
+                                    contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        Icons.Rounded.Shield,
-                                        contentDescription = null,
-                                        tint = EvEmerald,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(
-                                        text = "AdBlock ($blockedAdsCount)",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = EvEmerald
+                                        Icons.AutoMirrored.Rounded.ArrowForward,
+                                        contentDescription = "เปิด",
+                                        tint = Color(0xFF041D2E),
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 }
                             }
                         }
-                    }
-                    OutlinedTextField(
-                        value = youtubeQuery,
-                        onValueChange = { youtubeQuery = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text("พิมพ์ชื่อคลิป เพลง หรือช่อง YouTube...") },
-                        singleLine = true,
-                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) }
+                    },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = EvCyan.copy(alpha = 0.6f),
+                        unfocusedBorderColor = EvBorderSubtle,
+                        focusedContainerColor = EvBgDeep,
+                        unfocusedContainerColor = EvBgDeep
+                    ),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(
+                        onSearch = {
+                            if (searchInput.isNotBlank()) onSendUrl(searchInput, desktopMode, null)
+                        }
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = { onSearchYouTube(youtubeQuery) },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Rounded.Cast, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("ค้นหาขึ้นจอรถ")
-                        }
-                        OutlinedButton(onClick = { onPreviewYouTubeSearch(youtubeQuery) }) {
-                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("พรีวิว")
-                        }
-                    }
-                }
-            }
-        }
-
-        // Direct URL Launcher Card
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = EvSurface),
-                shape = RoundedCornerShape(16.dp)
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "เปิดลิงก์เว็บโดยตรง",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    OutlinedTextField(
-                        value = quickUrl,
-                        onValueChange = { quickUrl = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text("ลิงก์ URL (เช่น m.youtube.com)") },
-                        singleLine = true,
-                        leadingIcon = { Icon(Icons.Rounded.Link, contentDescription = null) }
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "โหมดหน้าเว็บ Desktop",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = EvTextSecondary
-                        )
-                        Switch(checked = desktopMode, onCheckedChange = { desktopMode = it })
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = { onSendUrl(quickUrl, desktopMode, null) },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Rounded.Cast, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("ส่งขึ้นจอรถ")
-                        }
-                        OutlinedButton(
-                            onClick = { onPreviewUrl(quickUrl, quickUrl, desktopMode) }
-                        ) {
-                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("พรีวิว")
-                        }
-                    }
-                }
-            }
-        }
-
-        // Switcher between Bookmarks and History
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
-                        selected = !showHistorySection,
-                        onClick = { showHistorySection = false },
-                        label = { Text("Bookmarks (${bookmarks.size})") }
+                        selected = desktopMode,
+                        onClick = { desktopMode = !desktopMode },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.DesktopWindows, contentDescription = null, modifier = Modifier.size(16.dp))
+                        },
+                        label = { Text("Desktop") }
                     )
-                    FilterChip(
-                        selected = showHistorySection,
-                        onClick = { showHistorySection = true },
-                        leadingIcon = { Icon(Icons.Rounded.History, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                        label = { Text("ประวัติ (${webHistory.size})") }
-                    )
-                }
-                if (!showHistorySection) {
-                    FilledTonalButton(onClick = { showAddDialog = true }) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.weight(1f))
+                    TextButton(
+                        onClick = {
+                            val target = searchInput.ifBlank { "https://m.youtube.com" }
+                            onPreviewUrl(target, target, desktopMode)
+                        }
+                    ) {
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("เพิ่ม")
+                        Text("พรีวิว")
                     }
-                } else if (webHistory.isNotEmpty()) {
-                    TextButton(onClick = onClearHistory) {
-                        Text("ล้างประวัติ")
+                    Button(
+                        onClick = {
+                            val target = searchInput.ifBlank { "https://m.youtube.com" }
+                            onSendUrl(target, desktopMode, null)
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                    ) {
+                        Icon(Icons.Rounded.Cast, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("เปิดเลย")
                     }
                 }
             }
         }
 
-        if (!showHistorySection) {
-            items(bookmarks, key = { it.id }) { bm ->
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = EvSurface),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
+        // Quick Streaming Services Grid (2 rows of 4 clean glass tiles)
+        item {
+            SectionHeader(title = "บริการยอดนิยม")
+            Spacer(Modifier.height(10.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                homeQuickPortals.chunked(4).forEach { rowItems ->
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                        rowItems.forEach { portal ->
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(
+                                        Brush.verticalGradient(
+                                            listOf(portal.tint.copy(alpha = 0.16f), EvSurface)
+                                        )
+                                    )
+                                    .border(1.dp, portal.tint.copy(alpha = 0.22f), RoundedCornerShape(18.dp))
+                                    .clickable {
+                                        onOpenPortal(portal.url, portal.title, portal.desktop || desktopMode)
+                                    }
+                                    .padding(vertical = 12.dp, horizontal = 6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(portal.tint),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = portal.icon,
+                                        contentDescription = portal.title,
+                                        tint = Color.Black,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
+                                Spacer(Modifier.height(7.dp))
                                 Text(
-                                    text = bm.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
+                                    text = portal.title,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = EvTextPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                Spacer(Modifier.width(8.dp))
-                                Surface(
-                                    color = EvSurfaceHigh,
-                                    shape = RoundedCornerShape(6.dp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Bookmarks & History Switcher
+        item {
+            SectionHeader(
+                title = if (showHistory) "ประวัติล่าสุด" else "เว็บที่บันทึกไว้",
+                trailing = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (!showHistory) {
+                            Surface(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { showAddDialog = true },
+                                color = EvSurfaceHigh
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        text = bm.category,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = EvCyan
-                                    )
+                                    Icon(Icons.Rounded.Add, contentDescription = null, tint = EvCyan, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(3.dp))
+                                    Text("เพิ่มเว็บ", style = MaterialTheme.typography.labelMedium, color = EvCyan)
                                 }
                             }
+                        } else if (webHistory.isNotEmpty()) {
+                            TextButton(onClick = onClearHistory) {
+                                Text("ล้างทั้งหมด", color = EvRose)
+                            }
+                        }
+                    }
+                }
+            )
+            Spacer(Modifier.height(8.dp))
+            SegmentedPillRow(
+                items = listOf(false, true),
+                selectedItem = showHistory,
+                labelProvider = { isHist ->
+                    if (isHist) "ประวัติ (${webHistory.size})" else "Bookmarks (${bookmarks.size})"
+                },
+                onSelect = { showHistory = it }
+            )
+        }
+
+        if (!showHistory) {
+            items(bookmarks, key = { it.id }) { bm ->
+                GlassCard(
+                    contentPadding = 12.dp,
+                    cornerRadius = 16.dp,
+                    onClick = { onOpenPortal(bm.url, bm.title, bm.desktopMode) }
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconWell(icon = Icons.Rounded.Language, tint = EvCyan, size = 38.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = bm.url,
+                                text = bm.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = EvTextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${bm.category} • ${cleanDomain(bm.url)}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = EvTextSecondary,
                                 maxLines = 1,
@@ -707,26 +807,19 @@ private fun WebBookmarksTab(
                             )
                         }
                         IconButton(onClick = { onPreviewUrl(bm.url, bm.title, bm.desktopMode) }) {
-                            Icon(Icons.Rounded.PlayArrow, contentDescription = "พรีวิวบนมือถือ", tint = EvEmerald)
-                        }
-                        IconButton(onClick = { onSendUrl(bm.url, bm.desktopMode, bm.title) }) {
-                            Icon(Icons.Rounded.Cast, contentDescription = "ส่งขึ้นจอรถ", tint = EvCyan)
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = "พรีวิว", tint = EvEmerald)
                         }
                         IconButton(onClick = { onDeleteBookmark(bm.id) }) {
-                            Icon(Icons.Rounded.Delete, contentDescription = "ลบ", tint = EvTextSecondary)
+                            Icon(Icons.Rounded.Delete, contentDescription = "ลบ", tint = EvTextMuted)
                         }
                     }
                 }
             }
         } else if (webHistory.isEmpty()) {
             item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = EvSurface),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
+                GlassCard(cornerRadius = 16.dp) {
                     Text(
-                        text = "ยังไม่มีประวัติการเข้าชม เว็บและคลิป YouTube ที่คุณเปิดจะถูกบันทึกไว้อัตโนมัติที่นี่",
-                        modifier = Modifier.padding(16.dp),
+                        text = "ยังไม่มีประวัติการเข้าชม คลิป YouTube และเว็บไซต์ที่เปิดจะแสดงที่นี่โดยอัตโนมัติ",
                         style = MaterialTheme.typography.bodySmall,
                         color = EvTextSecondary
                     )
@@ -734,26 +827,27 @@ private fun WebBookmarksTab(
             }
         } else {
             items(webHistory, key = { "hist-${it.id}" }) { hist ->
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = EvSurface),
-                    shape = RoundedCornerShape(14.dp)
+                GlassCard(
+                    contentPadding = 12.dp,
+                    cornerRadius = 16.dp,
+                    onClick = { onOpenPortal(hist.url, hist.title, hist.desktopMode) }
                 ) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        IconWell(icon = Icons.Rounded.History, tint = EvAmber, size = 38.dp)
+                        Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = hist.title,
                                 style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
+                                color = EvTextPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = hist.url,
+                                text = cleanDomain(hist.url),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = EvTextSecondary,
                                 maxLines = 1,
@@ -761,84 +855,26 @@ private fun WebBookmarksTab(
                             )
                         }
                         IconButton(onClick = { onSaveHistoryBookmark(hist) }) {
-                            Icon(Icons.Rounded.BookmarkAdd, contentDescription = "บันทึกเป็น Bookmark", tint = EvAmber)
-                        }
-                        IconButton(onClick = { onSendUrl(hist.url, hist.desktopMode, hist.title) }) {
-                            Icon(Icons.Rounded.Cast, contentDescription = "ส่งขึ้นจอรถ", tint = EvCyan)
+                            Icon(Icons.Rounded.BookmarkAdd, contentDescription = "บันทึก", tint = EvAmber)
                         }
                         IconButton(onClick = { onDeleteHistory(hist.id) }) {
-                            Icon(Icons.Rounded.Delete, contentDescription = "ลบ", tint = EvTextSecondary)
+                            Icon(Icons.Rounded.Delete, contentDescription = "ลบ", tint = EvTextMuted)
                         }
                     }
                 }
             }
         }
+
+        item { Spacer(Modifier.height(6.dp)) }
     }
 }
 
-@Composable
-private fun AddBookmarkDialog(
-    onDismiss: () -> Unit,
-    onConfirm: (title: String, url: String, category: String, desktopMode: Boolean) -> Unit
-) {
-    var title by remember { mutableStateOf("") }
-    var url by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf("วิดีโอ") }
-    var desktopMode by remember { mutableStateOf(false) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("เพิ่มเว็บ Bookmark") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("ชื่อเว็บ (เช่น YouTube)") },
-                    singleLine = true
-                )
-                OutlinedTextField(
-                    value = url,
-                    onValueChange = { url = it },
-                    label = { Text("URL (เช่น https://...)") },
-                    singleLine = true
-                )
-                OutlinedTextField(
-                    value = category,
-                    onValueChange = { category = it },
-                    label = { Text("หมวดหมู่") },
-                    singleLine = true
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("เปิดแบบ Desktop Mode")
-                    Switch(checked = desktopMode, onCheckedChange = { desktopMode = it })
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onConfirm(title, url, category, desktopMode) },
-                enabled = url.isNotBlank()
-            ) {
-                Text("บันทึก")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("ยกเลิก") }
-        }
-    )
-}
-
 // =========================================================================
-// TAB 2: M3U PLAYLISTS & CHANNELS
+// TAB 2: MEDIA LIBRARY (M3U Channels, Local Videos, Playlists)
 // =========================================================================
 
 @Composable
-private fun M3uPlaylistsTab(
+private fun MediaLibraryTab(
     playlists: List<M3uPlaylistSource>,
     channels: List<M3uChannel>,
     localVideos: List<LocalVideoItem>,
@@ -849,11 +885,12 @@ private fun M3uPlaylistsTab(
     onAddSingle: (name: String, url: String, group: String) -> Unit,
     onRefreshPlaylist: (String) -> Unit,
     onDeletePlaylist: (String) -> Unit,
-    onPlayChannelOnCar: (M3uChannel) -> Unit,
+    onPlayChannelInTheater: (M3uChannel) -> Unit,
     onPreviewChannel: (M3uChannel) -> Unit,
     onPlayLocalVideo: (LocalVideoItem) -> Unit,
     onDeleteLocalVideo: (String) -> Unit
 ) {
+    var activeFilter by remember { mutableStateOf(LibraryFilter.CHANNELS) }
     var showImportUrlDialog by remember { mutableStateOf(false) }
     var showAddSingleDialog by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
@@ -899,226 +936,841 @@ private fun M3uPlaylistsTab(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // 3 Clean Quick Import Action Tiles
         item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = EvSurface),
-                shape = RoundedCornerShape(16.dp)
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = "นำเข้าเพลย์ลิสต์ M3U / IPTV",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = { showImportUrlDialog = true },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("ใส่ลิงก์ M3U")
-                        }
-                        FilledTonalButton(
-                            onClick = onPickFile,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Rounded.FileOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("ไฟล์ .m3u")
-                        }
-                    }
-                    OutlinedButton(
-                        onClick = { showAddSingleDialog = true },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("เพิ่มช่องสตรีมเดี่ยว (.m3u8 / HTTP)")
-                    }
-                    OutlinedButton(
-                        onClick = onPickLocalVideo,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Rounded.VideoFile, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("นำเข้าไฟล์วิดีโอจากเครื่อง (MP4 / MKV)")
-                    }
-                }
-            }
-        }
-
-        if (localVideos.isNotEmpty()) {
-            item {
-                Text(
-                    text = "คลังวิดีโอในเครื่อง (${localVideos.size})",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = EvTextSecondary
-                )
-            }
-            items(localVideos, key = { "localvid-${it.id}" }) { vid ->
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = EvSurface),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Rounded.VideoFile, contentDescription = null, tint = EvCyan)
-                        Spacer(Modifier.width(10.dp))
-                        Text(
-                            text = vid.title,
-                            modifier = Modifier.weight(1f),
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        IconButton(onClick = { onPlayLocalVideo(vid) }) {
-                            Icon(Icons.Rounded.PlayArrow, contentDescription = "เล่น", tint = EvEmerald)
-                        }
-                        IconButton(onClick = { onDeleteLocalVideo(vid.id) }) {
-                            Icon(Icons.Rounded.Delete, contentDescription = "ลบ", tint = EvTextSecondary)
-                        }
-                    }
-                }
-            }
-        }
-
-        if (playlists.isNotEmpty()) {
-            item {
-                Text(
-                    text = "เพลย์ลิสต์ที่บันทึกไว้ (${playlists.size})",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = EvTextSecondary
-                )
-            }
-            items(playlists, key = { "pl-${it.id}" }) { pl ->
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = EvSurfaceHigh),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = pl.name,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${pl.channelCount} ช่อง" +
-                                    (pl.sourceUrl?.let { " • URL" } ?: pl.localFileName?.let { " • $it" } ?: ""),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = EvTextSecondary
-                            )
-                        }
-                        if (pl.sourceUrl != null) {
-                            IconButton(onClick = { onRefreshPlaylist(pl.id) }) {
-                                Icon(Icons.Rounded.Refresh, contentDescription = "รีเฟรช", tint = EvCyan)
-                            }
-                        }
-                        IconButton(onClick = { onDeletePlaylist(pl.id) }) {
-                            Icon(Icons.Rounded.Delete, contentDescription = "ลบ", tint = EvTextSecondary)
-                        }
-                    }
-                }
-            }
-        }
-
-        item {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("ค้นหาช่อง (${channels.size} ช่อง)") },
-                singleLine = true,
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) }
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                ImportActionTile(
+                    icon = Icons.Rounded.Link,
+                    tint = EvCyan,
+                    label = "ลิงก์ M3U",
+                    modifier = Modifier.weight(1f),
+                    onClick = { showImportUrlDialog = true }
+                )
+                ImportActionTile(
+                    icon = Icons.Rounded.FileOpen,
+                    tint = EvEmerald,
+                    label = "ไฟล์ .m3u",
+                    modifier = Modifier.weight(1f),
+                    onClick = onPickFile
+                )
+                ImportActionTile(
+                    icon = Icons.Rounded.VideoFile,
+                    tint = EvAmber,
+                    label = "วิดีโอ MP4",
+                    modifier = Modifier.weight(1f),
+                    onClick = onPickLocalVideo
+                )
+            }
+        }
+
+        // Segmented Filter Bar
+        item {
+            SegmentedPillRow(
+                items = LibraryFilter.entries,
+                selectedItem = activeFilter,
+                labelProvider = { f ->
+                    when (f) {
+                        LibraryFilter.CHANNELS -> "ช่องทีวี (${channels.size})"
+                        LibraryFilter.LOCAL -> "วิดีโอ (${localVideos.size})"
+                        LibraryFilter.PLAYLISTS -> "เพลย์ลิสต์ (${playlists.size})"
+                    }
+                },
+                onSelect = { activeFilter = it }
             )
         }
 
-        if (groups.size > 1) {
-            item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FilterChip(
-                        selected = selectedGroup == null,
-                        onClick = { selectedGroup = null },
-                        label = { Text("ทั้งหมด (${channels.size})") }
-                    )
-                    groups.forEach { grp ->
-                        FilterChip(
-                            selected = selectedGroup == grp,
-                            onClick = { selectedGroup = if (selectedGroup == grp) null else grp },
-                            label = { Text(grp) }
+        when (activeFilter) {
+            LibraryFilter.CHANNELS -> {
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            modifier = Modifier.weight(1f),
+                            placeholder = { Text("ค้นหาช่องทีวี...", color = EvTextMuted) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(16.dp),
+                            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = EvCyan) },
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = EvCyan.copy(alpha = 0.6f),
+                                unfocusedBorderColor = EvBorderSubtle,
+                                focusedContainerColor = EvSurface,
+                                unfocusedContainerColor = EvSurface
+                            )
                         )
+                        Surface(
+                            modifier = Modifier
+                                .size(52.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable { showAddSingleDialog = true },
+                            color = EvSurfaceHigh
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Rounded.Add, contentDescription = "เพิ่มช่องเดี่ยว", tint = EvCyan)
+                            }
+                        }
+                    }
+                }
+
+                if (groups.size > 1) {
+                    item {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            FilterChip(
+                                selected = selectedGroup == null,
+                                onClick = { selectedGroup = null },
+                                label = { Text("ทั้งหมด") }
+                            )
+                            groups.forEach { grp ->
+                                FilterChip(
+                                    selected = selectedGroup == grp,
+                                    onClick = { selectedGroup = if (selectedGroup == grp) null else grp },
+                                    label = { Text(grp) }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                items(filteredChannels, key = { it.id }) { ch ->
+                    val isActive = ch.id == activeChannelId
+                    GlassCard(
+                        containerColor = if (isActive) Color(0xFF10283E) else EvSurface,
+                        borderColor = if (isActive) EvBorderHighlight else EvBorderSubtle,
+                        contentPadding = 12.dp,
+                        cornerRadius = 16.dp,
+                        onClick = { onPlayChannelInTheater(ch) }
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconWell(
+                                icon = Icons.Rounded.LiveTv,
+                                tint = if (isActive) EvCyan else EvBlue,
+                                size = 40.dp
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = ch.name,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = if (isActive) EvCyan else EvTextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = ch.group,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = EvTextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            IconButton(onClick = { onPreviewChannel(ch) }) {
+                                Icon(Icons.Rounded.PlayArrow, contentDescription = "พรีวิว", tint = EvEmerald)
+                            }
+                            IconButton(onClick = { onPlayChannelInTheater(ch) }) {
+                                Icon(Icons.Rounded.Fullscreen, contentDescription = "เล่นเต็มจอ", tint = EvCyan)
+                            }
+                        }
                     }
                 }
             }
-        }
 
-        items(filteredChannels, key = { it.id }) { ch ->
-            val isActive = ch.id == activeChannelId
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = if (isActive) Color(0xFF123247) else EvSurface
-                ),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = ch.name,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (isActive) EvCyan else MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "${ch.group} • ${ch.url}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = EvTextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+            LibraryFilter.LOCAL -> {
+                if (localVideos.isEmpty()) {
+                    item {
+                        GlassCard(cornerRadius = 20.dp) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                IconWell(icon = Icons.Rounded.VideoFile, tint = EvAmber, size = 48.dp, iconSize = 24.dp)
+                                Spacer(Modifier.height(10.dp))
+                                Text(
+                                    text = "ยังไม่มีวิดีโอในคลัง",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = EvTextPrimary
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = "แตะ 'วิดีโอ MP4' ด้านบนเพื่อเลือกหนังหรือคลิปจากในเครื่อง",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = EvTextSecondary
+                                )
+                            }
+                        }
                     }
-                    IconButton(onClick = { onPreviewChannel(ch) }) {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = "พรีวิวบนมือถือ", tint = EvEmerald)
+                } else {
+                    items(localVideos, key = { "lv-${it.id}" }) { vid ->
+                        GlassCard(
+                            contentPadding = 12.dp,
+                            cornerRadius = 16.dp,
+                            onClick = { onPlayLocalVideo(vid) }
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                IconWell(icon = Icons.Rounded.VideoFile, tint = EvAmber, size = 40.dp)
+                                Spacer(Modifier.width(12.dp))
+                                Text(
+                                    text = vid.title,
+                                    modifier = Modifier.weight(1f),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = EvTextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                IconButton(onClick = { onPlayLocalVideo(vid) }) {
+                                    Icon(Icons.Rounded.PlayArrow, contentDescription = "เล่น", tint = EvEmerald)
+                                }
+                                IconButton(onClick = { onDeleteLocalVideo(vid.id) }) {
+                                    Icon(Icons.Rounded.Delete, contentDescription = "ลบ", tint = EvTextMuted)
+                                }
+                            }
+                        }
                     }
-                    IconButton(onClick = { onPlayChannelOnCar(ch) }) {
-                        Icon(Icons.Rounded.Cast, contentDescription = "ส่งขึ้นจอรถ", tint = EvCyan)
+                }
+            }
+
+            LibraryFilter.PLAYLISTS -> {
+                items(playlists, key = { "pl-${it.id}" }) { pl ->
+                    GlassCard(contentPadding = 14.dp, cornerRadius = 16.dp) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconWell(icon = Icons.Rounded.VideoLibrary, tint = EvIndigo, size = 40.dp)
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = pl.name,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = EvTextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${pl.channelCount} ช่อง" +
+                                        (pl.sourceUrl?.let { " • URL" } ?: pl.localFileName?.let { " • $it" } ?: ""),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = EvTextSecondary
+                                )
+                            }
+                            if (pl.sourceUrl != null) {
+                                IconButton(onClick = { onRefreshPlaylist(pl.id) }) {
+                                    Icon(Icons.Rounded.Refresh, contentDescription = "อัปเดต", tint = EvCyan)
+                                }
+                            }
+                            IconButton(onClick = { onDeletePlaylist(pl.id) }) {
+                                Icon(Icons.Rounded.Delete, contentDescription = "ลบ", tint = EvTextMuted)
+                            }
+                        }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun ImportActionTile(
+    icon: ImageVector,
+    tint: Color,
+    label: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    GlassCard(
+        modifier = modifier,
+        contentPadding = 12.dp,
+        cornerRadius = 18.dp,
+        onClick = onClick
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            IconWell(icon = icon, tint = tint, size = 38.dp, iconSize = 20.dp)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = EvTextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+// =========================================================================
+// TAB 3: APPLE TV / TESLA-STYLE CAR REMOTE DECK
+// =========================================================================
+
+@Composable
+private fun CarRemoteTab(
+    carState: CarRuntimeState,
+    onOpenTheater: () -> Unit,
+    onSwitchWeb: () -> Unit,
+    onSwitchM3u: () -> Unit,
+    onBack: () -> Unit,
+    onForward: () -> Unit,
+    onReload: () -> Unit,
+    onHome: () -> Unit,
+    onToggleFullscreen: () -> Unit,
+    onZoomIn: () -> Unit,
+    onZoomOut: () -> Unit,
+    onToggleDesktop: () -> Unit,
+    onPrevChannel: () -> Unit,
+    onPlayPause: () -> Unit,
+    onNextChannel: () -> Unit,
+    onCycleAspect: () -> Unit
+) {
+    val isWeb = carState.mode == CarDisplayMode.WEB
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // Now Playing Hero Deck
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp))
+                .background(
+                    Brush.verticalGradient(listOf(Color(0xFF13223D), EvSurface))
+                )
+                .border(1.dp, EvBorderHighlight, RoundedCornerShape(24.dp))
+                .padding(20.dp)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                StatusPillBadge(
+                    text = if (isWeb) "โหมด YouTube / เว็บ" else "โหมดทีวี M3U",
+                    dotColor = if (carState.isPlaying || carState.isCarConnected) EvEmerald else EvCyan
+                )
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = if (isWeb) {
+                        carState.currentTitle.ifBlank { cleanDomain(carState.currentUrl) }
+                    } else {
+                        carState.currentChannel?.name ?: "ยังไม่ได้เลือกช่อง"
+                    },
+                    style = MaterialTheme.typography.titleLarge,
+                    color = EvTextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = if (isWeb) cleanDomain(carState.currentUrl) else carState.aspectMode.labelTh,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = EvTextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Spacer(Modifier.height(20.dp))
+
+                // Tactile Circular Primary Transport Deck
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(22.dp)
+                ) {
+                    CircleDeckButton(
+                        icon = if (isWeb) Icons.AutoMirrored.Rounded.ArrowBack else Icons.Rounded.SkipPrevious,
+                        contentDescription = "ก่อนหน้า",
+                        onClick = if (isWeb) onBack else onPrevChannel
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(68.dp)
+                            .clip(CircleShape)
+                            .background(Brush.linearGradient(listOf(EvCyan, EvIndigo)))
+                            .clickable { if (isWeb) onToggleFullscreen() else onPlayPause() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = when {
+                                isWeb && carState.isWebFullscreen -> Icons.Rounded.FullscreenExit
+                                isWeb -> Icons.Rounded.Fullscreen
+                                carState.isPlaying -> Icons.Rounded.Pause
+                                else -> Icons.Rounded.PlayArrow
+                            },
+                            contentDescription = "ควบคุมหลัก",
+                            tint = Color.White,
+                            modifier = Modifier.size(32.dp)
+                        )
+                    }
+                    CircleDeckButton(
+                        icon = if (isWeb) Icons.AutoMirrored.Rounded.ArrowForward else Icons.Rounded.SkipNext,
+                        contentDescription = "ถัดไป",
+                        onClick = if (isWeb) onForward else onNextChannel
+                    )
+                }
+
+                Spacer(Modifier.height(16.dp))
+                OutlinedButton(
+                    onClick = onOpenTheater,
+                    shape = RoundedCornerShape(14.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, EvBorderHighlight)
+                ) {
+                    Icon(Icons.Rounded.Fullscreen, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("เปิดหน้าจอ Car Browser")
+                }
+            }
+        }
+
+        // Mode Switcher Pill
+        SegmentedPillRow(
+            items = listOf(CarDisplayMode.WEB, CarDisplayMode.M3U_PLAYER),
+            selectedItem = carState.mode,
+            labelProvider = { if (it == CarDisplayMode.WEB) "YouTube / เว็บ" else "ทีวี M3U" },
+            onSelect = { if (it == CarDisplayMode.WEB) onSwitchWeb() else onSwitchM3u() }
+        )
+
+        // Quick Controls Grid
+        GlassCard(contentPadding = 14.dp, cornerRadius = 20.dp) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                RemoteQuickCell(Icons.Rounded.Refresh, "รีโหลด", Modifier.weight(1f), onReload)
+                RemoteQuickCell(Icons.Rounded.Home, "หน้าแรก", Modifier.weight(1f), onHome)
+                RemoteQuickCell(
+                    icon = if (isWeb) Icons.Rounded.DesktopWindows else Icons.Rounded.AspectRatio,
+                    label = if (isWeb) (if (carState.desktopMode) "Desktop" else "Mobile") else "สัดส่วนภาพ",
+                    modifier = Modifier.weight(1f),
+                    onClick = if (isWeb) onToggleDesktop else onCycleAspect
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                RemoteQuickCell(Icons.Rounded.ZoomOut, "ย่อเว็บ", Modifier.weight(1f), onZoomOut)
+                RemoteQuickCell(Icons.Rounded.Tune, "${carState.webZoomPercent}%", Modifier.weight(1f), onToggleFullscreen)
+                RemoteQuickCell(Icons.Rounded.ZoomIn, "ขยายเว็บ", Modifier.weight(1f), onZoomIn)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CircleDeckButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(50.dp)
+            .clip(CircleShape)
+            .background(EvSurfaceHigh)
+            .border(1.dp, EvBorderSubtle, CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, contentDescription = contentDescription, tint = EvTextPrimary, modifier = Modifier.size(22.dp))
+    }
+}
+
+@Composable
+private fun RemoteQuickCell(
+    icon: ImageVector,
+    label: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(EvSurfaceElevated)
+            .border(1.dp, EvBorderSubtle, RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(icon, contentDescription = label, tint = EvCyan, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.height(5.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = EvTextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+// =========================================================================
+// TAB 4: FLAGSHIP GROUPED SETTINGS (Apple / JN-PLAY Settings Style)
+// =========================================================================
+
+@Composable
+private fun SettingsTab(
+    settings: AppSettings,
+    carState: CarRuntimeState,
+    updateState: UpdateUiState,
+    onCheckUpdate: () -> Unit,
+    onDownloadUpdate: (ReleaseUpdateInfo) -> Unit,
+    onInstallReady: (java.io.File) -> Unit,
+    onSaveHomeUrl: (String) -> Unit,
+    onCarUiScaleChanged: (CarUiScale) -> Unit,
+    onZoomChanged: (Int) -> Unit,
+    onDesktopChanged: (Boolean) -> Unit,
+    onBlockPopupsChanged: (Boolean) -> Unit,
+    onAdBlockChanged: (Boolean) -> Unit,
+    onAutoFullscreenChanged: (Boolean) -> Unit,
+    onClearWebsiteData: () -> Unit,
+    onNotify: (String) -> Unit
+) {
+    val context = LocalContext.current
+    var zoomSlider by remember(settings.webZoomPercent) { mutableIntStateOf(settings.webZoomPercent) }
+    var showHomeUrlDialog by remember { mutableStateOf(false) }
+    var showClearCacheConfirm by remember { mutableStateOf(false) }
+    var showDiagnostics by remember { mutableStateOf(false) }
+    val diagnosticReport = remember(context) { AndroidAutoDiagnostics.inspect(context) }
+
+    if (showHomeUrlDialog) {
+        var input by remember(settings.homeUrl) { mutableStateOf(settings.homeUrl) }
+        AlertDialog(
+            onDismissRequest = { showHomeUrlDialog = false },
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("หน้าแรกเบราว์เซอร์") },
+            text = {
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = { input = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("URL หน้าแรก") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    onSaveHomeUrl(input)
+                    showHomeUrlDialog = false
+                }) { Text("บันทึก") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showHomeUrlDialog = false }) { Text("ยกเลิก") }
+            }
+        )
+    }
+
+    if (showClearCacheConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearCacheConfirm = false },
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("ล้างข้อมูลเว็บไซต์?") },
+            text = {
+                Text(
+                    text = "คุกกี้การล็อกอิน แคชเว็บไซต์ และประวัติการเข้าชมทั้งหมดจะถูกล้างออก (Bookmarks และช่อง M3U ยังอยู่ครบ)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = EvTextSecondary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onClearWebsiteData()
+                        showClearCacheConfirm = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = EvRose)
+                ) { Text("ล้างข้อมูล", color = Color.White) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearCacheConfirm = false }) { Text("ยกเลิก") }
+            }
+        )
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        // 1. Hero Cloud Updater Card
+        CloudUpdaterCard(
+            updateState = updateState,
+            onCheckUpdate = onCheckUpdate,
+            onDownloadUpdate = onDownloadUpdate,
+            onInstallReady = onInstallReady,
+            onOpenReleasesPage = { url ->
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                runCatching { context.startActivity(intent) }
+            }
+        )
+
+        // 2. Car Display Scale & Browser Appearance
+        SectionHeader(title = "หน้าจอรถยนต์")
+        GlassCard(contentPadding = 16.dp, cornerRadius = 22.dp) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconWell(icon = Icons.Rounded.TextFields, tint = EvCyan, size = 34.dp, iconSize = 18.dp)
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text(
+                        text = "ขนาดการแสดงผลบนจอรถ (Car UI Scale)",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = EvTextPrimary
+                    )
+                    Text(
+                        text = "ขยายปุ่ม ไอคอน และตัวอักษรให้อ่านง่ายบนจอรถ",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = EvTextSecondary
+                    )
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            SegmentedPillRow(
+                items = CarUiScale.entries,
+                selectedItem = settings.carUiScale,
+                labelProvider = { it.label },
+                onSelect = onCarUiScaleChanged
+            )
+            Spacer(Modifier.height(14.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("ซูมหน้าเว็บ", style = MaterialTheme.typography.bodySmall, color = EvTextSecondary)
+                Text("$zoomSlider%", style = MaterialTheme.typography.labelLarge, color = EvCyan)
+            }
+            Slider(
+                value = zoomSlider.toFloat(),
+                onValueChange = { zoomSlider = (it.toInt() / 5) * 5 },
+                onValueChangeFinished = { onZoomChanged(zoomSlider) },
+                valueRange = 75f..200f
+            )
+        }
+
+        // 3. Grouped Browser Preferences (Apple Settings style)
+        SectionHeader(title = "เบราว์เซอร์และความเป็นส่วนตัว")
+        GlassCard(contentPadding = 0.dp, cornerRadius = 22.dp) {
+            SettingRowItem(
+                icon = Icons.Rounded.Home,
+                iconTint = EvCyan,
+                title = "หน้าแรกเว็บไซต์",
+                subtitle = cleanDomain(settings.homeUrl),
+                onClick = { showHomeUrlDialog = true },
+                trailing = {
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = EvTextMuted)
+                }
+            )
+            SubtleDivider()
+            SettingRowItem(
+                icon = Icons.Rounded.DesktopWindows,
+                iconTint = EvBlue,
+                title = "เปิดเว็บโหมด Desktop เป็นค่าเริ่มต้น",
+                trailing = { Switch(checked = settings.defaultDesktopMode, onCheckedChange = onDesktopChanged) }
+            )
+            SubtleDivider()
+            SettingRowItem(
+                icon = Icons.Rounded.Fullscreen,
+                iconTint = EvIndigo,
+                title = "เต็มจอวิดีโออัตโนมัติ",
+                subtitle = "ขยายคลิป YouTube เต็มจอเมื่อเริ่มเล่น",
+                trailing = { Switch(checked = settings.autoFullscreenVideo, onCheckedChange = onAutoFullscreenChanged) }
+            )
+            SubtleDivider()
+            SettingRowItem(
+                icon = Icons.Rounded.Shield,
+                iconTint = EvEmerald,
+                title = "ตัวกรองโฆษณาเว็บ (AdBlock)",
+                subtitle = "บล็อกแล้ว ${carState.blockedAdsCount} รายการ",
+                trailing = { Switch(checked = settings.adBlockEnabled, onCheckedChange = onAdBlockChanged) }
+            )
+            SubtleDivider()
+            SettingRowItem(
+                icon = Icons.Rounded.Block,
+                iconTint = EvAmber,
+                title = "บล็อกป๊อปอัปและลิงก์เด้งออก",
+                trailing = { Switch(checked = settings.blockPopups, onCheckedChange = onBlockPopupsChanged) }
+            )
+            SubtleDivider()
+            SettingRowItem(
+                icon = Icons.Rounded.CleaningServices,
+                iconTint = EvRose,
+                title = "ล้างข้อมูลเว็บไซต์ คุกกี้ และแคช",
+                titleColor = EvRose,
+                onClick = { showClearCacheConfirm = true }
+            )
+        }
+
+        // 4. Android Auto Connection Helper & Collapsible Diagnostics
+        SectionHeader(title = "การเชื่อมต่อ Android Auto")
+        GlassCard(contentPadding = 16.dp, cornerRadius = 22.dp) {
+            Text(
+                text = "1. เปิด Developer settings ใน Android Auto → ติ๊ก Unknown sources\n" +
+                    "2. เข้า Customize launcher → ติ๊กเปิด J5PlayM3U\n" +
+                    "3. จอดรถเข้าเกียร์ P แล้วเปิด J5PlayM3U บนหน้าจอรถ",
+                style = MaterialTheme.typography.bodySmall,
+                color = EvTextSecondary
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = {
+                        val intent = Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:${AndroidAutoDiagnostics.ANDROID_AUTO_PACKAGE}")
+                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        runCatching { context.startActivity(intent) }
+                    },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text("ล้างแคช Android Auto")
+                }
+                OutlinedButton(
+                    onClick = {
+                        val intent = Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        runCatching { context.startActivity(intent) }
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, EvBorderSubtle)
+                ) {
+                    Text("ตั้งค่าเครื่อง")
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { showDiagnostics = !showDiagnostics }
+                    .padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "ข้อมูลตรวจสอบระบบ (${diagnosticReport.androidVersionLabel})",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = EvTextMuted
+                )
+                Icon(
+                    imageVector = if (showDiagnostics) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = null,
+                    tint = EvTextMuted
+                )
+            }
+
+            AnimatedVisibility(visible = showDiagnostics) {
+                Column(
+                    modifier = Modifier.padding(top = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "• ระบบ: ${diagnosticReport.androidVersionLabel} (API ${diagnosticReport.sdkInt})\n" +
+                            "• Android Auto: ${diagnosticReport.androidAutoVersion ?: "ไม่พบ"}\n" +
+                            "• โหมดจอรถ (CAR_LAUNCHER): ${if (diagnosticReport.parkedCarLauncherRegistered) "พร้อมใช้งาน" else "ไม่พบ"}\n" +
+                            "• แหล่งติดตั้ง: ${if (diagnosticReport.isInstalledFromPlayStore) "Google Play" else "APK (${diagnosticReport.installerPackage ?: "sideload"})"}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = EvTextSecondary
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            val summary = diagnosticReport.toPlainSummary(
+                                isCarConnected = carState.isCarConnected,
+                                surfaceInfo = carState.surfaceInfo,
+                                errorMessage = carState.errorMessage
+                            )
+                            cm?.setPrimaryClip(ClipData.newPlainText("J5PlayM3U Diagnostic", summary))
+                            onNotify("คัดลอกข้อมูลตรวจสอบแล้ว")
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("คัดลอกผลตรวจสอบ")
+                    }
+                }
+            }
+        }
+
+        // Compact Safety Footer
+        Text(
+            text = "เพื่อความปลอดภัย กรุณารับชมวิดีโอเฉพาะขณะจอดรถ (เกียร์ P) หรือระหว่างรอชาร์จไฟเท่านั้น",
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = EvTextMuted
+        )
+        Spacer(Modifier.height(6.dp))
+    }
+}
+
+// =========================================================================
+// CLEAN DIALOGS & HELPERS
+// =========================================================================
+
+@Composable
+private fun AddBookmarkDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (title: String, url: String, category: String, desktopMode: Boolean) -> Unit
+) {
+    var title by remember { mutableStateOf("") }
+    var url by remember { mutableStateOf("") }
+    var category by remember { mutableStateOf("วิดีโอ") }
+    var desktopMode by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(24.dp),
+        title = { Text("เพิ่มเว็บโปรด") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("ชื่อเว็บ") }, singleLine = true)
+                OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text("URL (เช่น https://...)") }, singleLine = true)
+                OutlinedTextField(value = category, onValueChange = { category = it }, label = { Text("หมวดหมู่") }, singleLine = true)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("เปิดแบบ Desktop")
+                    Switch(checked = desktopMode, onCheckedChange = { desktopMode = it })
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onConfirm(title, url, category, desktopMode) }) { Text("บันทึก") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("ยกเลิก") }
+        }
+    )
 }
 
 @Composable
@@ -1131,28 +1783,16 @@ private fun ImportM3uUrlDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("นำเข้าเพลย์ลิสต์จากลิงก์ M3U") },
+        shape = RoundedCornerShape(24.dp),
+        title = { Text("นำเข้าเพลย์ลิสต์ M3U") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("ชื่อเพลย์ลิสต์ (ไม่บังคับ)") },
-                    singleLine = true
-                )
-                OutlinedTextField(
-                    value = url,
-                    onValueChange = { url = it },
-                    label = { Text("ลิงก์ .m3u หรือ .m3u8") },
-                    singleLine = true
-                )
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("ชื่อเพลย์ลิสต์ (ไม่บังคับ)") }, singleLine = true)
+                OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text("ลิงก์ .m3u หรือ .m3u8") }, singleLine = true)
             }
         },
         confirmButton = {
-            Button(
-                onClick = { onConfirm(name, url) },
-                enabled = url.isNotBlank()
-            ) { Text("ดาวน์โหลด & นำเข้า") }
+            Button(onClick = { onConfirm(name, url) }) { Text("นำเข้า") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("ยกเลิก") }
@@ -1171,34 +1811,17 @@ private fun AddSingleChannelDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(24.dp),
         title = { Text("เพิ่มช่องสตรีมเดี่ยว") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("ชื่อช่อง") },
-                    singleLine = true
-                )
-                OutlinedTextField(
-                    value = url,
-                    onValueChange = { url = it },
-                    label = { Text("URL สตรีม (.m3u8 / .mp4 / .ts)") },
-                    singleLine = true
-                )
-                OutlinedTextField(
-                    value = group,
-                    onValueChange = { group = it },
-                    label = { Text("หมวดหมู่") },
-                    singleLine = true
-                )
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("ชื่อช่อง") }, singleLine = true)
+                OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text("URL สตรีม (.m3u8 / HTTP)") }, singleLine = true)
+                OutlinedTextField(value = group, onValueChange = { group = it }, label = { Text("หมวดหมู่") }, singleLine = true)
             }
         },
         confirmButton = {
-            Button(
-                onClick = { onConfirm(name, url, group) },
-                enabled = url.isNotBlank()
-            ) { Text("เพิ่มช่อง") }
+            Button(onClick = { onConfirm(name, url, group) }) { Text("เพิ่มช่อง") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("ยกเลิก") }
@@ -1206,515 +1829,10 @@ private fun AddSingleChannelDialog(
     )
 }
 
-// =========================================================================
-// TAB 3: CAR REMOTE CONTROL
-// =========================================================================
-
-@Composable
-private fun CarRemoteTab(
-    carState: CarRuntimeState,
-    onSwitchWeb: () -> Unit,
-    onSwitchM3u: () -> Unit,
-    onBack: () -> Unit,
-    onForward: () -> Unit,
-    onReload: () -> Unit,
-    onHome: () -> Unit,
-    onToggleFullscreen: () -> Unit,
-    onZoomIn: () -> Unit,
-    onZoomOut: () -> Unit,
-    onToggleDesktop: () -> Unit,
-    onPrevChannel: () -> Unit,
-    onPlayPause: () -> Unit,
-    onNextChannel: () -> Unit,
-    onCycleAspect: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Card(
-            colors = CardDefaults.cardColors(containerColor = EvSurface),
-            shape = RoundedCornerShape(16.dp)
-        ) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = "สลับโหมดบนหน้าจอรถ",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    val isWeb = carState.mode == CarDisplayMode.WEB
-                    if (isWeb) {
-                        Button(onClick = onSwitchWeb, modifier = Modifier.weight(1f)) {
-                            Icon(Icons.Rounded.Language, contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text("เว็บ / YouTube")
-                        }
-                        OutlinedButton(onClick = onSwitchM3u, modifier = Modifier.weight(1f)) {
-                            Icon(Icons.Rounded.LiveTv, contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text("ทีวี M3U")
-                        }
-                    } else {
-                        OutlinedButton(onClick = onSwitchWeb, modifier = Modifier.weight(1f)) {
-                            Icon(Icons.Rounded.Language, contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text("เว็บ / YouTube")
-                        }
-                        Button(onClick = onSwitchM3u, modifier = Modifier.weight(1f)) {
-                            Icon(Icons.Rounded.LiveTv, contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text("ทีวี M3U")
-                        }
-                    }
-                }
-            }
-        }
-
-        Card(
-            colors = CardDefaults.cardColors(containerColor = EvSurface),
-            shape = RoundedCornerShape(16.dp)
-        ) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = "ควบคุมตัวเล่นวิดีโอ / ช่อง M3U",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FilledTonalButton(onClick = onPrevChannel, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Rounded.SkipPrevious, contentDescription = null)
-                        Text(" ก่อนหน้า")
-                    }
-                    Button(onClick = onPlayPause, modifier = Modifier.weight(1f)) {
-                        Icon(
-                            if (carState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = null
-                        )
-                        Text(if (carState.isPlaying) " หยุด" else " เล่น")
-                    }
-                    FilledTonalButton(onClick = onNextChannel, modifier = Modifier.weight(1f)) {
-                        Text("ถัดไป ")
-                        Icon(Icons.Rounded.SkipNext, contentDescription = null)
-                    }
-                }
-                OutlinedButton(
-                    onClick = onCycleAspect,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Rounded.AspectRatio, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("สัดส่วนภาพ: ${carState.aspectMode.labelTh}")
-                }
-            }
-        }
-
-        Card(
-            colors = CardDefaults.cardColors(containerColor = EvSurface),
-            shape = RoundedCornerShape(16.dp)
-        ) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = "ควบคุมเบราว์เซอร์เว็บ (Zoom: ${carState.webZoomPercent}% • บล็อกโฆษณาแล้ว ${carState.blockedAdsCount})",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Button(
-                    onClick = onToggleFullscreen,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(
-                        if (carState.isWebFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-                        contentDescription = null
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        if (carState.isWebFullscreen) "ออกจากโหมดเต็มจอวิดีโอ" else "ขยายเต็มจอวิดีโอ (YouTube / Web)"
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FilledTonalButton(onClick = onBack, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "กลับ")
-                    }
-                    FilledTonalButton(onClick = onForward, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "ไปหน้า")
-                    }
-                    FilledTonalButton(onClick = onReload, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "รีโหลด")
-                    }
-                    FilledTonalButton(onClick = onHome, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Rounded.Home, contentDescription = "หน้าแรก")
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(onClick = onZoomOut, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Rounded.ZoomOut, contentDescription = null)
-                        Spacer(Modifier.width(4.dp))
-                        Text("ย่อ -15%")
-                    }
-                    OutlinedButton(onClick = onZoomIn, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Rounded.ZoomIn, contentDescription = null)
-                        Spacer(Modifier.width(4.dp))
-                        Text("ขยาย +15%")
-                    }
-                }
-                OutlinedButton(
-                    onClick = onToggleDesktop,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        if (carState.desktopMode) {
-                            "ตอนนี้: Desktop Mode (แตะเพื่อสลับเป็น Mobile)"
-                        } else {
-                            "ตอนนี้: Mobile Mode (แตะเพื่อสลับเป็น Desktop)"
-                        }
-                    )
-                }
-            }
-        }
-    }
-}
-
-// =========================================================================
-// TAB 4: SETTINGS & ANDROID AUTO SETUP GUIDE
-// =========================================================================
-
-@Composable
-private fun SettingsAndGuideTab(
-    settings: AppSettings,
-    carState: CarRuntimeState,
-    updateState: UpdateUiState,
-    onCheckUpdate: () -> Unit,
-    onDownloadUpdate: (ReleaseUpdateInfo) -> Unit,
-    onInstallReady: (java.io.File) -> Unit,
-    onSaveHomeUrl: (String) -> Unit,
-    onCarUiScaleChanged: (CarUiScale) -> Unit,
-    onZoomChanged: (Int) -> Unit,
-    onDesktopChanged: (Boolean) -> Unit,
-    onBlockPopupsChanged: (Boolean) -> Unit,
-    onAdBlockChanged: (Boolean) -> Unit,
-    onAutoFullscreenChanged: (Boolean) -> Unit,
-    onClearWebsiteData: () -> Unit,
-    onNotify: (String) -> Unit
-) {
-    val context = LocalContext.current
-    var homeUrlInput by remember(settings.homeUrl) { mutableStateOf(settings.homeUrl) }
-    var zoomSlider by remember(settings.webZoomPercent) { mutableIntStateOf(settings.webZoomPercent) }
-    val diagnosticReport = remember(context) { AndroidAutoDiagnostics.inspect(context) }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        CloudUpdaterCard(
-            updateState = updateState,
-            onCheckUpdate = onCheckUpdate,
-            onDownloadUpdate = onDownloadUpdate,
-            onInstallReady = onInstallReady,
-            onOpenReleasesPage = { url ->
-                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                runCatching { context.startActivity(intent) }
-            }
-        )
-
-        Card(
-            colors = CardDefaults.cardColors(containerColor = EvSurface),
-            shape = RoundedCornerShape(16.dp)
-        ) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = "ตรวจสอบความพร้อม Android Auto",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = EvCyan
-                )
-                Text(
-                    text = "• ระบบปฏิบัติการ: ${diagnosticReport.androidVersionLabel} (API ${diagnosticReport.sdkInt})\n" +
-                        "• แอป Android Auto: ${if (diagnosticReport.androidAutoInstalled) "ติดตั้งแล้ว (${diagnosticReport.androidAutoVersion ?: "ไม่ทราบเวอร์ชัน"})" else "ไม่พบในเครื่อง"}\n" +
-                        "• โหมดจอภาพเต็มจอ YouTube + M3U (Parked Car-Launcher): ${if (diagnosticReport.parkedCarLauncherRegistered) "พร้อมใช้งาน (ตัดบริการเสียงเก่าที่ทำให้ขึ้นเชื่อมต่อไม่ได้ออกแล้ว)" else "ไม่พบการลงทะเบียน"}\n" +
-                        "• แหล่งที่ติดตั้งแอป: ${if (diagnosticReport.isInstalledFromPlayStore) "Google Play Store" else "ติดตั้งจากไฟล์ APK โดยตรง (${diagnosticReport.installerPackage ?: "sideload"})"}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = EvTextSecondary
-                )
-                if (diagnosticReport.isAndroid15OrHigher && diagnosticReport.parkedCarLauncherRegistered) {
-                    Text(
-                        text = "แก้ไขอาการ 'เชื่อมต่อไม่ได้' แล้ว (v1.3.1): หากอัปเดตมาจาก v1.2.0/v1.3.0 กรุณากดปุ่ม 'ล้างแคชแอป Android Auto' ด้านล่าง 1 ครั้ง (เลือก บังคับหยุด + ล้างแคช) เพื่อให้ Android Auto ล้างค่าบริการเสียงตัวเก่าออก จากนั้นจอดรถเข้าเกียร์ P แล้วเปิด J5PlayM3U บนจอรถเพื่อดู YouTube เต็มจอได้ทันที!",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = EvEmerald
-                    )
-                }
-                Button(
-                    onClick = {
-                        val intent = Intent(
-                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                            Uri.parse("package:${AndroidAutoDiagnostics.ANDROID_AUTO_PACKAGE}")
-                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        runCatching { context.startActivity(intent) }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("เปิดข้อมูลแอป Android Auto (กด บังคับหยุด + ล้างแคช)")
-                }
-                OutlinedButton(
-                    onClick = {
-                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        val summary = diagnosticReport.toPlainSummary(
-                            isCarConnected = carState.isCarConnected,
-                            surfaceInfo = carState.surfaceInfo,
-                            errorMessage = carState.errorMessage
-                        )
-                        cm?.setPrimaryClip(ClipData.newPlainText("J5PlayM3U Diagnostic", summary))
-                        onNotify("คัดลอกข้อมูลตรวจสอบ Android Auto แล้ว")
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("คัดลอกผลตรวจสอบ Android Auto")
-                }
-            }
-        }
-
-        Card(
-            colors = CardDefaults.cardColors(containerColor = EvSurface),
-            shape = RoundedCornerShape(16.dp)
-        ) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = "ตั้งค่าเริ่มต้น",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                OutlinedTextField(
-                    value = homeUrlInput,
-                    onValueChange = { homeUrlInput = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("หน้าแรกเว็บ (Home URL)") },
-                    singleLine = true
-                )
-                Button(onClick = { onSaveHomeUrl(homeUrlInput) }) {
-                    Text("บันทึกหน้าแรก")
-                }
-
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "AA ขนาดหน้าจอรถ (Car Screen UI Scale)",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Surface(
-                    color = EvSurfaceHigh,
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        CarUiScale.entries.forEach { scale ->
-                            val selected = settings.carUiScale == scale
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (selected) Color(0xFF2C3E5C) else Color.Transparent)
-                                    .clickable { onCarUiScaleChanged(scale) }
-                                    .padding(vertical = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = scale.label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (selected) Color.White else EvTextSecondary
-                                )
-                            }
-                        }
-                    }
-                }
-                Text(
-                    text = "ขยายขนาดข้อความ ไอคอน และปุ่มกดบนหน้าจอ Car Browser",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = EvTextSecondary
-                )
-
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "ขนาดตัวอักษร / ซูมเว็บ: $zoomSlider%",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Slider(
-                    value = zoomSlider.toFloat(),
-                    onValueChange = { zoomSlider = (it.toInt() / 5) * 5 },
-                    onValueChangeFinished = { onZoomChanged(zoomSlider) },
-                    valueRange = 75f..200f
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("เปิดเว็บโหมด Desktop เป็นค่าเริ่มต้น")
-                    Switch(checked = settings.defaultDesktopMode, onCheckedChange = onDesktopChanged)
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("บล็อกป๊อปอัป / ลิงก์เด้งออกนอกแอป")
-                    Switch(checked = settings.blockPopups, onCheckedChange = onBlockPopupsChanged)
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("เต็มจอวิดีโออัตโนมัติ (YouTube / Web)")
-                        Text(
-                            text = "ขยายคลิปเต็มจอรถอัตโนมัติเมื่อกดเล่นวิดีโอ",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = EvTextSecondary
-                        )
-                    }
-                    Switch(checked = settings.autoFullscreenVideo, onCheckedChange = onAutoFullscreenChanged)
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("ตัวกรองโฆษณาเว็บเบื้องต้น (AdBlock)")
-                        Text(
-                            text = "บล็อกโดเมนโฆษณาและแบนเนอร์กวนใจ (บล็อกแล้ว ${carState.blockedAdsCount})",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = EvTextSecondary
-                        )
-                    }
-                    Switch(checked = settings.adBlockEnabled, onCheckedChange = onAdBlockChanged)
-                }
-
-                Spacer(Modifier.height(6.dp))
-                OutlinedButton(
-                    onClick = onClearWebsiteData,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(
-                        Icons.Rounded.Delete,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = "ล้างข้อมูลเว็บไซต์ คุกกี้ และแคช",
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-            }
-        }
-
-        Card(
-            colors = CardDefaults.cardColors(containerColor = EvSurface),
-            shape = RoundedCornerShape(16.dp)
-        ) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = "วิธีตั้งค่า Android Auto บนจอ JAECOO 5 EV",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = EvCyan
-                )
-                Text(
-                    text = "1. เปิดตั้งค่า Android Auto บนมือถือ -> เลื่อนลงล่างสุดแตะที่ \"Version\" ซ้ำ 10 ครั้งเพื่อเปิดโหมด Developer Settings\n" +
-                        "2. กดเมนู 3 จุดมุมขวาบน -> เลือก Developer settings -> ติ๊กเปิด \"Unknown sources\"\n" +
-                        "3. เข้าเมนู \"ปรับแต่งตัวเปิดแอป (Customize launcher)\" -> ติ๊กเปิด J5PlayM3U\n" +
-                        "4. เชื่อมต่อรถ JAECOO 5 EV ขณะจอดเข้าเกียร์ P -> กดเปิดไอคอน J5PlayM3U บนจอรถ จะเข้าโหมด YouTube & M3U เต็มจอ สัมผัสเลื่อนและกดเลือกคลิปจากจอรถได้ทันที (แตะปุ่ม J5 มุมขวาบนเพื่อสลับช่อง M3U หรือค้นหา)\n" +
-                        "5. ทริคเสริม: เปิดแอป YouTube บนมือถือ -> กดปุ่ม \"แชร์ (Share)\" -> เลือก J5PlayM3U เพื่อส่งคลิปนั้นไปเตรียมเปิดบนจอรถทันที!",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = EvTextSecondary
-                )
-                Spacer(Modifier.height(4.dp))
-                OutlinedButton(
-                    onClick = {
-                        val intent = Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        runCatching { context.startActivity(intent) }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("เปิดหน้าตั้งค่ามือถือ (ค้นหา Android Auto)")
-                }
-            }
-        }
-
-        Card(
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF23191D)),
-            shape = RoundedCornerShape(16.dp)
-        ) {
-            Column(modifier = Modifier.padding(14.dp)) {
-                Text(
-                    text = "คำแนะนำเพื่อความปลอดภัย",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = EvAmber,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "แอปนี้พัฒนาเพื่อการใช้งานขณะจอดรถ (Parked) หรือระหว่างรอชาร์จรถยนต์ไฟฟ้าเท่านั้น กรุณาไม่รับชมวิดีโอหรือใช้งานหน้าเว็บขณะขับขี่",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = EvTextSecondary
-                )
-                if (carState.errorMessage != null) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = "สถานะล่าสุด: ${carState.errorMessage}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-            }
-        }
-    }
+private fun cleanDomain(url: String): String {
+    return url.removePrefix("https://")
+        .removePrefix("http://")
+        .removePrefix("www.")
+        .substringBefore('/')
+        .ifBlank { url }
 }

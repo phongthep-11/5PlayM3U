@@ -1,20 +1,28 @@
 package com.j5play.m3u.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -24,14 +32,21 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.j5play.m3u.BuildConfig
+import com.j5play.m3u.ui.components.IconWell
+import com.j5play.m3u.ui.theme.EvBorderHighlight
+import com.j5play.m3u.ui.theme.EvBorderSubtle
 import com.j5play.m3u.ui.theme.EvCyan
 import com.j5play.m3u.ui.theme.EvEmerald
-import com.j5play.m3u.ui.theme.EvSurface
+import com.j5play.m3u.ui.theme.EvIndigo
+import com.j5play.m3u.ui.theme.EvRose
+import com.j5play.m3u.ui.theme.EvTextPrimary
 import com.j5play.m3u.ui.theme.EvTextSecondary
 import com.j5play.m3u.updater.AppUpdateManager
 import com.j5play.m3u.updater.ReleaseUpdateInfo
@@ -46,31 +61,35 @@ fun CloudUpdateBanner(
 ) {
     when (updateState) {
         is UpdateUiState.UpdateAvailable -> {
-            Card(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 4.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF0E3346)),
-                shape = RoundedCornerShape(14.dp)
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(Color(0xFF0E2942), Color(0xFF1A2246))
+                        )
+                    )
+                    .border(1.dp, EvBorderHighlight, RoundedCornerShape(18.dp))
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
             ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.SystemUpdate,
-                        contentDescription = null,
+                    IconWell(
+                        icon = Icons.Rounded.AutoAwesome,
                         tint = EvCyan,
-                        modifier = Modifier.size(22.dp)
+                        size = 38.dp,
+                        iconSize = 20.dp
                     )
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "มีอัปเดตใหม่ ${updateState.info.tagName}",
+                            text = "พร้อมอัปเดต ${updateState.info.tagName}",
                             style = MaterialTheme.typography.titleSmall,
-                            color = EvCyan,
+                            color = EvTextPrimary,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
@@ -81,71 +100,88 @@ fun CloudUpdateBanner(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Button(onClick = { onOpenDetails(updateState.info) }) {
-                        Text("อัปเดตเลย")
+                    Spacer(Modifier.width(8.dp))
+                    Button(
+                        onClick = { onOpenDetails(updateState.info) },
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                    ) {
+                        Text("อัปเดต")
                     }
                 }
             }
         }
 
         is UpdateUiState.Downloading -> {
-            Card(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 4.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF0E3346)),
-                shape = RoundedCornerShape(14.dp)
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color(0xFF0E2238))
+                    .border(1.dp, EvBorderHighlight, RoundedCornerShape(18.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "กำลังดาวน์โหลดอัปเดต ${updateState.info.tagName} (${updateState.progressPercent}%)",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = EvCyan
+                        text = "กำลังดาวน์โหลด ${updateState.info.tagName}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = EvTextPrimary
                     )
-                    LinearProgressIndicator(
-                        progress = { updateState.progressPercent / 100f },
-                        modifier = Modifier.fillMaxWidth(),
-                        color = EvCyan
+                    Text(
+                        text = "${updateState.progressPercent}%",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = EvCyan,
+                        fontWeight = FontWeight.Bold
                     )
                 }
+                LinearProgressIndicator(
+                    progress = { updateState.progressPercent / 100f },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(4.dp)),
+                    color = EvCyan
+                )
             }
         }
 
         is UpdateUiState.ReadyToInstall -> {
-            Card(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 4.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF10382C)),
-                shape = RoundedCornerShape(14.dp)
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color(0xFF0D2B22))
+                    .border(1.dp, EvEmerald.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                IconWell(icon = Icons.Rounded.CheckCircle, tint = EvEmerald)
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "ดาวน์โหลด ${updateState.info.tagName} เสร็จแล้ว",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = EvTextPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "แตะเพื่อติดตั้งอัปเดตทันที",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = EvTextSecondary
+                    )
+                }
+                Button(
+                    onClick = { onInstallReady(updateState.apkFile) },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = EvEmerald)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "ดาวน์โหลด ${updateState.info.tagName} เสร็จแล้ว",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = EvEmerald,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "แตะเพื่อติดตั้งอัปเดตทับเวอร์ชันเดิม",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = EvTextSecondary
-                        )
-                    }
-                    Button(onClick = { onInstallReady(updateState.apkFile) }) {
-                        Text("ติดตั้ง")
-                    }
+                    Text("ติดตั้ง", color = Color(0xFF032016))
                 }
             }
         }
@@ -163,14 +199,20 @@ fun CloudUpdateDialog(
     val sizeLabel = AppUpdateManager.formatSizeMb(info.apkSizeBytes)
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("อัปเดตเวอร์ชันใหม่ ${info.tagName}") },
+        shape = RoundedCornerShape(24.dp),
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconWell(icon = Icons.Rounded.CloudDownload, tint = EvCyan, size = 34.dp, iconSize = 18.dp)
+                Spacer(Modifier.width(10.dp))
+                Text("อัปเดตเป็น ${info.tagName}")
+            }
+        },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "เวอร์ชันปัจจุบัน: v${BuildConfig.VERSION_NAME} → ใหม่: ${info.tagName}" +
-                        if (sizeLabel.isNotBlank()) " ($sizeLabel)" else "",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
+                    text = "v${BuildConfig.VERSION_NAME} → ${info.tagName}" +
+                        if (sizeLabel.isNotBlank()) " • $sizeLabel" else "",
+                    style = MaterialTheme.typography.labelLarge,
                     color = EvCyan
                 )
                 if (info.releaseNotes.isNotBlank()) {
@@ -182,9 +224,9 @@ fun CloudUpdateDialog(
                 }
                 if (info.apkDownloadUrl == null) {
                     Text(
-                        text = "หมายเหตุ: Release นี้ยังไม่มีไฟล์ .apk แนบ กรุณาตรวจสอบหน้า GitHub Releases",
+                        text = "Release นี้ยังไม่มีไฟล์ .apk แนบ กรุณาตรวจสอบหน้า GitHub Releases",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
+                        color = EvRose
                     )
                 }
             }
@@ -192,7 +234,8 @@ fun CloudUpdateDialog(
         confirmButton = {
             Button(
                 onClick = onDownload,
-                enabled = info.apkDownloadUrl != null
+                enabled = info.apkDownloadUrl != null,
+                shape = RoundedCornerShape(12.dp)
             ) {
                 Text("ดาวน์โหลดและติดตั้ง")
             }
@@ -211,123 +254,153 @@ fun CloudUpdaterCard(
     onInstallReady: (File) -> Unit,
     onOpenReleasesPage: (String) -> Unit
 ) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = EvSurface),
-        shape = RoundedCornerShape(16.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(
+                Brush.linearGradient(
+                    listOf(Color(0xFF102542), Color(0xFF161D38), Color(0xFF0E1626))
+                )
+            )
+            .border(1.dp, EvBorderHighlight, RoundedCornerShape(22.dp))
+            .padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(
+                        Brush.linearGradient(listOf(EvCyan, EvIndigo))
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
                 Icon(
                     imageVector = Icons.Rounded.SystemUpdate,
                     contentDescription = null,
-                    tint = EvCyan
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp)
                 )
-                Spacer(Modifier.width(8.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "อัปเดตแอปจาก Cloud (GitHub Releases)",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = "เวอร์ชันปัจจุบัน: v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE}) • ${AppUpdateManager.GITHUB_OWNER}/${AppUpdateManager.GITHUB_REPO}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = EvTextSecondary
-                    )
-                }
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "J5PlayM3U • v${BuildConfig.VERSION_NAME}",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = EvTextPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Build ${BuildConfig.VERSION_CODE} • อัปเดตผ่าน Cloud อัตโนมัติ",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = EvTextSecondary
+                )
+            }
+        }
+
+        when (updateState) {
+            UpdateUiState.Checking -> {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(4.dp)),
+                    color = EvCyan
+                )
+                Text(
+                    text = "กำลังเช็กเวอร์ชันล่าสุดบน GitHub...",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = EvCyan
+                )
             }
 
-            when (updateState) {
-                UpdateUiState.Checking -> {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = EvCyan)
-                    Text("กำลังตรวจสอบเวอร์ชันล่าสุดบน GitHub...", style = MaterialTheme.typography.bodySmall, color = EvCyan)
-                }
-
-                is UpdateUiState.UpToDate -> {
-                    Text(
-                        text = "แอปเป็นเวอร์ชันล่าสุดแล้ว (v${updateState.checkedVersion})",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = EvEmerald
-                    )
-                }
-
-                is UpdateUiState.UpdateAvailable -> {
-                    val sizeText = AppUpdateManager.formatSizeMb(updateState.info.apkSizeBytes)
-                    Text(
-                        text = "พบเวอร์ชันใหม่: ${updateState.info.tagName}" +
-                            if (sizeText.isNotBlank()) " ($sizeText)" else "",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = EvCyan,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    if (updateState.info.releaseNotes.isNotBlank()) {
-                        Text(
-                            text = updateState.info.releaseNotes,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = EvTextSecondary
-                        )
-                    }
-                    Button(
-                        onClick = { onDownloadUpdate(updateState.info) },
-                        enabled = updateState.info.apkDownloadUrl != null,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("ดาวน์โหลดและติดตั้ง ${updateState.info.tagName}")
-                    }
-                }
-
-                is UpdateUiState.Downloading -> {
-                    LinearProgressIndicator(
-                        progress = { updateState.progressPercent / 100f },
-                        modifier = Modifier.fillMaxWidth(),
-                        color = EvCyan
-                    )
-                    Text(
-                        text = "กำลังดาวน์โหลด APK: ${updateState.progressPercent}%",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = EvCyan
-                    )
-                }
-
-                is UpdateUiState.ReadyToInstall -> {
-                    Button(
-                        onClick = { onInstallReady(updateState.apkFile) },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("ติดตั้งอัปเดต ${updateState.info.tagName}")
-                    }
-                }
-
-                is UpdateUiState.Error -> {
-                    Text(
-                        text = updateState.message,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-
-                UpdateUiState.Idle -> Unit
+            is UpdateUiState.UpToDate -> {
+                Text(
+                    text = "เป็นเวอร์ชันล่าสุดแล้ว (v${updateState.checkedVersion})",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = EvEmerald,
+                    fontWeight = FontWeight.Medium
+                )
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            is UpdateUiState.UpdateAvailable -> {
+                val sizeText = AppUpdateManager.formatSizeMb(updateState.info.apkSizeBytes)
+                Text(
+                    text = "พบเวอร์ชันใหม่ ${updateState.info.tagName}" +
+                        if (sizeText.isNotBlank()) " ($sizeText)" else "",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = EvCyan
+                )
                 Button(
-                    onClick = onCheckUpdate,
-                    enabled = updateState !is UpdateUiState.Checking && updateState !is UpdateUiState.Downloading,
-                    modifier = Modifier.weight(1f)
+                    onClick = { onDownloadUpdate(updateState.info) },
+                    enabled = updateState.info.apkDownloadUrl != null,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp)
                 ) {
-                    Text("ตรวจอัปเดตตอนนี้")
+                    Text("ดาวน์โหลดและติดตั้ง ${updateState.info.tagName}")
                 }
-                OutlinedButton(
-                    onClick = { onOpenReleasesPage("${AppUpdateManager.REPO_HTML_URL}/releases") }
+            }
+
+            is UpdateUiState.Downloading -> {
+                LinearProgressIndicator(
+                    progress = { updateState.progressPercent / 100f },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(4.dp)),
+                    color = EvCyan
+                )
+                Text(
+                    text = "กำลังดาวน์โหลด APK: ${updateState.progressPercent}%",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = EvCyan
+                )
+            }
+
+            is UpdateUiState.ReadyToInstall -> {
+                Button(
+                    onClick = { onInstallReady(updateState.apkFile) },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = EvEmerald)
                 ) {
-                    Text("หน้า Releases")
+                    Text("ติดตั้งอัปเดต ${updateState.info.tagName}", color = Color(0xFF032016))
                 }
+            }
+
+            is UpdateUiState.Error -> {
+                Text(
+                    text = updateState.message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = EvRose
+                )
+            }
+
+            UpdateUiState.Idle -> Unit
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Button(
+                onClick = onCheckUpdate,
+                enabled = updateState !is UpdateUiState.Checking && updateState !is UpdateUiState.Downloading,
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Text("ตรวจอัปเดต")
+            }
+            OutlinedButton(
+                onClick = { onOpenReleasesPage("${AppUpdateManager.REPO_HTML_URL}/releases") },
+                shape = RoundedCornerShape(14.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, EvBorderSubtle)
+            ) {
+                Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Releases")
             }
         }
     }
