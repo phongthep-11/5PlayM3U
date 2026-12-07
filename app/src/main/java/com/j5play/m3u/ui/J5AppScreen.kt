@@ -1,11 +1,14 @@
 package com.j5play.m3u.ui
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -57,7 +60,11 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -178,13 +185,13 @@ private data class QuickPortal(
 
 private val homeQuickPortals = listOf(
     QuickPortal("YouTube", "https://m.youtube.com", Color(0xFFFF0033), Icons.Rounded.PlayArrow),
+    QuickPortal("Netflix", "https://www.netflix.com", Color(0xFFE50914), Icons.Rounded.Movie, desktop = true),
+    QuickPortal("Google Maps", "https://www.google.com/maps", Color(0xFF34A853), Icons.Rounded.Map),
     QuickPortal("Spotify", "https://open.spotify.com", Color(0xFF1ED760), Icons.Rounded.MusicNote, desktop = true),
     QuickPortal("YT Music", "https://music.youtube.com", Color(0xFFFF2E55), Icons.Rounded.MusicNote),
     QuickPortal("TikTok", "https://www.tiktok.com", Color(0xFF25F4EE), Icons.Rounded.MusicNote),
     QuickPortal("Thai PBS", "https://www.thaipbs.or.th/live", Color(0xFFF97316), Icons.Rounded.LiveTv),
-    QuickPortal("3Plus", "https://ch3plus.com/live", Color(0xFF38BDF8), Icons.Rounded.LiveTv),
-    QuickPortal("Twitch", "https://m.twitch.tv", Color(0xFF9146FF), Icons.Rounded.LiveTv),
-    QuickPortal("Google", "https://www.google.com", Color(0xFF60A5FA), Icons.Rounded.Search)
+    QuickPortal("3Plus", "https://ch3plus.com/live", Color(0xFF38BDF8), Icons.Rounded.LiveTv)
 )
 
 @Composable
@@ -192,7 +199,8 @@ fun J5AppScreen(
     viewModel: MainViewModel,
     onEnterTheaterMode: (CarHubTab) -> Unit = {},
     onPickM3uFile: () -> Unit,
-    onPickLocalVideo: () -> Unit = {}
+    onPickLocalVideo: () -> Unit = {},
+    onRequestLocationPermission: ((Boolean) -> Unit) -> Unit = { it(false) }
 ) {
     val bookmarks by viewModel.bookmarks.collectAsState()
     val webHistory by viewModel.webHistory.collectAsState()
@@ -430,6 +438,7 @@ fun J5AppScreen(
                         onAdBlockChanged = { viewModel.updateAdBlockEnabled(it) },
                         onAutoFullscreenChanged = { viewModel.updateAutoFullscreenVideo(it) },
                         onAutoReconnectChanged = { viewModel.updateAutoReconnectStreams(it) },
+                        onRequestLocationPermission = onRequestLocationPermission,
                         onClearWebsiteData = { viewModel.clearWebsiteDataAndCache() },
                         onNotify = { viewModel.showToastMessage(it) }
                     )
@@ -1612,6 +1621,7 @@ private fun SettingsTab(
     onAdBlockChanged: (Boolean) -> Unit,
     onAutoFullscreenChanged: (Boolean) -> Unit,
     onAutoReconnectChanged: (Boolean) -> Unit,
+    onRequestLocationPermission: ((Boolean) -> Unit) -> Unit,
     onClearWebsiteData: () -> Unit,
     onNotify: (String) -> Unit
 ) {
@@ -1620,6 +1630,14 @@ private fun SettingsTab(
     var showHomeUrlDialog by remember { mutableStateOf(false) }
     var showClearCacheConfirm by remember { mutableStateOf(false) }
     var showDiagnostics by remember { mutableStateOf(false) }
+    var hasGpsPermission by remember(context) {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
+                PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+                PackageManager.PERMISSION_GRANTED
+        )
+    }
     val diagnosticReport = remember(context) { AndroidAutoDiagnostics.inspect(context) }
 
     if (showHomeUrlDialog) {
@@ -1838,6 +1856,49 @@ private fun SettingsTab(
                 iconTint = EvAmber,
                 title = "บล็อกป๊อปอัปและลิงก์เด้งออก",
                 trailing = { Switch(checked = settings.blockPopups, onCheckedChange = onBlockPopupsChanged) }
+            )
+            SubtleDivider()
+            SettingRowItem(
+                icon = Icons.Rounded.MyLocation,
+                iconTint = if (hasGpsPermission) EvEmerald else EvAmber,
+                title = "สิทธิ์ GPS สำหรับ Google Maps เว็บ",
+                subtitle = if (hasGpsPermission) {
+                    "อนุญาตแล้ว — จอล่างจับตำแหน่งรถปัจจุบันได้ทันที"
+                } else {
+                    "แตะเพื่ออนุญาตให้แผนที่จอล่างจับพิกัด GPS ของคุณ"
+                },
+                onClick = {
+                    onRequestLocationPermission { granted ->
+                        hasGpsPermission = granted
+                        onNotify(
+                            if (granted) "เปิดสิทธิ์ GPS สำหรับ Google Maps เว็บแล้ว"
+                            else "ยังไม่ได้รับอนุญาตสิทธิ์ตำแหน่ง (Location)"
+                        )
+                    }
+                },
+                trailing = {
+                    Text(
+                        text = if (hasGpsPermission) "เปิดอยู่" else "อนุญาต",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (hasGpsPermission) EvEmerald else EvCyan,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            )
+            SubtleDivider()
+            SettingRowItem(
+                icon = Icons.Rounded.Navigation,
+                iconTint = Color(0xFF60A5FA),
+                title = "เปิดแอป Google Maps ตัวจริง",
+                subtitle = "สลับไปยังแอปนำทาง Google Maps",
+                onClick = {
+                    if (!launchNativeGoogleMaps(context)) {
+                        onNotify("ไม่พบแอป Google Maps ในเครื่อง")
+                    }
+                },
+                trailing = {
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = EvTextMuted)
+                }
             )
             SubtleDivider()
             SettingRowItem(

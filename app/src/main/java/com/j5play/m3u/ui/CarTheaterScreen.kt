@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.GeolocationPermissions
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
@@ -57,7 +58,10 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -178,6 +182,23 @@ private val featuredServiceTiles = listOf(
         icon = Icons.Rounded.PlayArrow
     ),
     StreamingServiceTile(
+        id = "svc-netflix",
+        title = "Netflix",
+        url = "https://www.netflix.com",
+        cardColor = Color(0xFF2B0E11),
+        badgeColor = Color(0xFFE50914),
+        icon = Icons.Rounded.Movie,
+        desktopByDefault = true
+    ),
+    StreamingServiceTile(
+        id = "svc-maps",
+        title = "Google Maps",
+        url = "https://www.google.com/maps",
+        cardColor = Color(0xFF0E261B),
+        badgeColor = Color(0xFF34A853),
+        icon = Icons.Rounded.Map
+    ),
+    StreamingServiceTile(
         id = "svc-spotify",
         title = "Spotify",
         url = "https://open.spotify.com",
@@ -251,7 +272,9 @@ private data class PrimaryPaneProps(
     val onSelectTab: (CarHubTab) -> Unit,
     val onWebViewReady: (WebView) -> Unit,
     val onFullscreenExitHookChanged: ((() -> Unit)?) -> Unit,
-    val onEnterFullscreen: () -> Unit
+    val onEnterFullscreen: () -> Unit,
+    val onLaunchNativeMaps: () -> Unit,
+    val onRequestLocationPermission: ((Boolean) -> Unit) -> Unit
 )
 
 private data class SecondaryPaneProps(
@@ -285,6 +308,8 @@ private data class SecondaryPaneProps(
     val onWebReload: () -> Unit,
     val onToggleDesktop: () -> Unit,
     val onTapAddressBar: () -> Unit,
+    val onLaunchNativeMaps: () -> Unit,
+    val onRequestLocationPermission: ((Boolean) -> Unit) -> Unit,
     val onPlayChannelInSecondary: (M3uChannel) -> Unit,
     val onEnterFullscreen: () -> Unit
 )
@@ -302,8 +327,10 @@ fun CarTheaterScreen(
     initialTab: CarHubTab = CarHubTab.SERVICES,
     onPickM3uFile: () -> Unit = {},
     onPickLocalVideo: () -> Unit = {},
+    onRequestLocationPermission: ((Boolean) -> Unit) -> Unit = { it(false) },
     onOpenSettingsUi: () -> Unit
 ) {
+    val context = LocalContext.current
     val carState by viewModel.carState.collectAsState()
     val settings by viewModel.settings.collectAsState()
     val bookmarks by viewModel.bookmarks.collectAsState()
@@ -360,6 +387,13 @@ fun CarTheaterScreen(
             onResume()
             this.settings.userAgentString = if (desktop) SECONDARY_DESKTOP_UA else SECONDARY_MOBILE_UA
             loadUrl(resolved)
+        }
+    }
+
+    val launchNativeMapsAction: () -> Unit = {
+        val launched = launchNativeGoogleMaps(context)
+        if (!launched) {
+            viewModel.showToastMessage("ไม่พบแอป Google Maps ในเครื่อง")
         }
     }
 
@@ -494,6 +528,7 @@ fun CarTheaterScreen(
                     autoFullscreenVideo = p.settings.autoFullscreenVideo,
                     blockPopups = p.settings.blockPopups,
                     viewModel = viewModel,
+                    onRequestLocationPermission = p.onRequestLocationPermission,
                     onWebViewReady = p.onWebViewReady,
                     onFullscreenExitHookChanged = p.onFullscreenExitHookChanged
                 )
@@ -522,6 +557,7 @@ fun CarTheaterScreen(
                         onOpenVideoLibrary = {
                             p.onSelectTab(CarHubTab.VIDEO_LIBRARY)
                         },
+                        onLaunchNativeMaps = p.onLaunchNativeMaps,
                         onPlayQuickChannel = { ch ->
                             viewModel.playChannelOnCar(ch)
                             p.onSelectTab(CarHubTab.VIDEO_LIBRARY)
@@ -616,6 +652,8 @@ fun CarTheaterScreen(
                 onWebReload = p.onWebReload,
                 onToggleDesktop = p.onToggleDesktop,
                 onTapAddressBar = p.onTapAddressBar,
+                onLaunchNativeMaps = p.onLaunchNativeMaps,
+                onRequestLocationPermission = p.onRequestLocationPermission,
                 onPlayChannelInSecondary = p.onPlayChannelInSecondary,
                 onToggleFavoriteChannel = { viewModel.toggleFavoriteChannel(it) },
                 embeddedM3uLibraryContent = {
@@ -659,7 +697,9 @@ fun CarTheaterScreen(
         onSelectTab = { activeTab = it },
         onWebViewReady = { webViewRef = it },
         onFullscreenExitHookChanged = { exitHtml5FullscreenCallback = it },
-        onEnterFullscreen = { immersiveFullscreen = true }
+        onEnterFullscreen = { immersiveFullscreen = true },
+        onLaunchNativeMaps = launchNativeMapsAction,
+        onRequestLocationPermission = onRequestLocationPermission
     )
 
     val secondaryProps = SecondaryPaneProps(
@@ -713,6 +753,8 @@ fun CarTheaterScreen(
             openUrlInSecondary(secondaryUrl, nextDesktop, secondaryTitle)
         },
         onTapAddressBar = { showSecondarySearchDialog = true },
+        onLaunchNativeMaps = launchNativeMapsAction,
+        onRequestLocationPermission = onRequestLocationPermission,
         onPlayChannelInSecondary = { ch ->
             if (activeTab != CarHubTab.VIDEO_LIBRARY) {
                 viewModel.updateSecondaryPaneMode(SecondaryPaneMode.M3U_LIBRARY)
@@ -765,6 +807,7 @@ fun CarTheaterScreen(
                             onToggleDesktop = {
                                 viewModel.carBridge.openUrl(carState.currentUrl, !carState.desktopMode)
                             },
+                            onLaunchNativeMaps = launchNativeMapsAction,
                             onTapAddressBar = { showSearchDialog = true }
                         )
                     }
@@ -1073,6 +1116,7 @@ private fun BrowserCompactToolbar(
     onReload: () -> Unit,
     onHome: () -> Unit,
     onToggleDesktop: () -> Unit,
+    onLaunchNativeMaps: () -> Unit,
     onTapAddressBar: () -> Unit
 ) {
     Row(
@@ -1124,6 +1168,14 @@ private fun BrowserCompactToolbar(
             }
         }
 
+        IconButton(onClick = onLaunchNativeMaps, modifier = Modifier.size(34.dp)) {
+            Icon(
+                imageVector = Icons.Rounded.Navigation,
+                contentDescription = "เปิดแอป Google Maps ตัวจริง",
+                tint = Color(0xFF60A5FA),
+                modifier = Modifier.size(18.dp)
+            )
+        }
         IconButton(onClick = onToggleDesktop, modifier = Modifier.size(34.dp)) {
             Icon(
                 imageVector = if (desktopMode) Icons.Rounded.DesktopWindows else Icons.Rounded.PhoneAndroid,
@@ -1149,6 +1201,7 @@ private fun ServicesHubPanel(
     onOpenServiceUrl: (url: String, title: String, desktop: Boolean) -> Unit,
     onResumeBrowser: () -> Unit,
     onOpenVideoLibrary: () -> Unit,
+    onLaunchNativeMaps: () -> Unit,
     onPlayQuickChannel: (M3uChannel) -> Unit
 ) {
     val presetUrls = remember {
@@ -1268,6 +1321,49 @@ private fun ServicesHubPanel(
                         color = Color.White,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onLaunchNativeMaps() },
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF132642)),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Rounded.Navigation,
+                        contentDescription = null,
+                        tint = Color(0xFF60A5FA),
+                        modifier = Modifier.size(28.dp)
+                    )
+                    Spacer(Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "เปิดแอป Google Maps ตัวจริง (นำทาง)",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "แตะเพื่อสลับไปนำทางเต็มระบบเมื่อเตรียมออกรถ",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = EvTextSecondary
+                        )
+                    }
+                    Icon(
+                        Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = EvTextSecondary
                     )
                 }
             }
@@ -1852,6 +1948,7 @@ private fun TheaterWebBrowser(
     autoFullscreenVideo: Boolean,
     blockPopups: Boolean,
     viewModel: MainViewModel,
+    onRequestLocationPermission: ((Boolean) -> Unit) -> Unit,
     onWebViewReady: (WebView) -> Unit,
     onFullscreenExitHookChanged: ((() -> Unit)?) -> Unit
 ) {
@@ -2015,6 +2112,7 @@ private fun TheaterWebBrowser(
                 settings.apply {
                     javaScriptEnabled = true
                     domStorageEnabled = true
+                    setGeolocationEnabled(true)
                     mediaPlaybackRequiresUserGesture = false
                     mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                     useWideViewPort = true
@@ -2166,6 +2264,19 @@ private fun TheaterWebBrowser(
                 }
 
                 webChromeClient = object : WebChromeClient() {
+                    override fun onGeolocationPermissionsShowPrompt(
+                        origin: String?,
+                        callback: GeolocationPermissions.Callback?
+                    ) {
+                        if (WebAdBlocker.isTrustedLocationOrigin(origin)) {
+                            onRequestLocationPermission { granted ->
+                                callback?.invoke(origin, granted, false)
+                            }
+                        } else {
+                            callback?.invoke(origin, false, false)
+                        }
+                    }
+
                     override fun onPermissionRequest(request: PermissionRequest?) {
                         val req = request ?: return
                         val protectedMedia = req.resources.filter {

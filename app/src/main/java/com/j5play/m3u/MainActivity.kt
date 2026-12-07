@@ -1,6 +1,8 @@
 package com.j5play.m3u
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
@@ -14,6 +16,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -30,6 +33,37 @@ class MainActivity : ComponentActivity() {
     private var isTheaterMode by mutableStateOf(false)
     private var requestedTheaterTab by mutableStateOf(CarHubTab.SERVICES)
     private var userOpenedSettingsManually by mutableStateOf(false)
+    private var pendingLocationPermissionCallback: ((Boolean) -> Unit)? = null
+
+    private val locationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        val granted = results[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            results[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        pendingLocationPermissionCallback?.invoke(granted)
+        pendingLocationPermissionCallback = null
+    }
+
+    private fun hasLocationPermission(): Boolean {
+        return ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun requestLocationPermission(onResult: (Boolean) -> Unit) {
+        if (hasLocationPermission()) {
+            onResult(true)
+            return
+        }
+        pendingLocationPermissionCallback = onResult
+        locationPermissionLauncher.launch(
+            arrayOf(
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION
+            )
+        )
+    }
 
     private val m3uFilePicker = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -84,6 +118,7 @@ class MainActivity : ComponentActivity() {
                         initialTab = requestedTheaterTab,
                         onPickM3uFile = ::launchM3uPicker,
                         onPickLocalVideo = ::launchLocalVideoPicker,
+                        onRequestLocationPermission = ::requestLocationPermission,
                         onOpenSettingsUi = {
                             userOpenedSettingsManually = true
                             isTheaterMode = false
@@ -98,7 +133,8 @@ class MainActivity : ComponentActivity() {
                             isTheaterMode = true
                         },
                         onPickM3uFile = ::launchM3uPicker,
-                        onPickLocalVideo = ::launchLocalVideoPicker
+                        onPickLocalVideo = ::launchLocalVideoPicker,
+                        onRequestLocationPermission = ::requestLocationPermission
                     )
                 }
             }

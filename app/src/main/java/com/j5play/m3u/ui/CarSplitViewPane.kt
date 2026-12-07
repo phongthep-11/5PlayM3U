@@ -1,9 +1,13 @@
 package com.j5play.m3u.ui
 
 import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.GeolocationPermissions
 import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -45,7 +49,9 @@ import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -114,6 +120,7 @@ private data class SecondaryQuickApp(
 private val secondaryQuickApps = listOf(
     SecondaryQuickApp("Google Maps", "https://www.google.com/maps", Color(0xFF34A853), Icons.Rounded.Map),
     SecondaryQuickApp("YouTube", "https://m.youtube.com", Color(0xFFFF0033), Icons.Rounded.PlayArrow),
+    SecondaryQuickApp("Netflix", "https://www.netflix.com", Color(0xFFE50914), Icons.Rounded.Movie, desktop = true),
     SecondaryQuickApp("Google", "https://www.google.com", Color(0xFF4285F4), Icons.Rounded.Search),
     SecondaryQuickApp("Spotify", "https://open.spotify.com", Color(0xFF1DB954), Icons.Rounded.MusicNote, desktop = true),
     SecondaryQuickApp("YT Music", "https://music.youtube.com", Color(0xFFFF2E55), Icons.Rounded.MusicNote),
@@ -121,6 +128,27 @@ private val secondaryQuickApps = listOf(
     SecondaryQuickApp("Thai PBS", "https://www.thaipbs.or.th/live", Color(0xFFF97316), Icons.Rounded.LiveTv),
     SecondaryQuickApp("3Plus Live", "https://ch3plus.com/live", Color(0xFF38BDF8), Icons.Rounded.LiveTv)
 )
+
+internal fun launchNativeGoogleMaps(context: Context): Boolean {
+    val mapsPkg = "com.google.android.apps.maps"
+    val pm = context.packageManager
+    val launchIntent = pm.getLaunchIntentForPackage(mapsPkg)?.apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    if (launchIntent != null) {
+        return runCatching { context.startActivity(launchIntent) }.isSuccess
+    }
+    val geoIntent = Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=")).apply {
+        setPackage(mapsPkg)
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    if (runCatching { context.startActivity(geoIntent) }.isSuccess) return true
+
+    val fallbackGeo = Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=")).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    return runCatching { context.startActivity(fallbackGeo) }.isSuccess
+}
 
 internal const val SECONDARY_MOBILE_UA =
     "Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36"
@@ -161,6 +189,8 @@ internal fun SecondarySplitPane(
     onWebReload: () -> Unit,
     onToggleDesktop: () -> Unit,
     onTapAddressBar: () -> Unit,
+    onLaunchNativeMaps: () -> Unit,
+    onRequestLocationPermission: ((Boolean) -> Unit) -> Unit,
     onPlayChannelInSecondary: (M3uChannel) -> Unit,
     onToggleFavoriteChannel: (M3uChannel) -> Unit,
     embeddedM3uLibraryContent: @Composable () -> Unit
@@ -191,6 +221,7 @@ internal fun SecondarySplitPane(
                 onOpenMaps = {
                     onOpenUrlInSecondary("https://www.google.com/maps", false, "Google Maps")
                 },
+                onLaunchNativeMaps = onLaunchNativeMaps,
                 onToggleDesktop = onToggleDesktop,
                 onTapAddressBar = onTapAddressBar
             )
@@ -219,6 +250,7 @@ internal fun SecondarySplitPane(
                 adBlockEnabled = adBlockEnabled,
                 blockPopups = blockPopups,
                 viewModel = viewModel,
+                onRequestLocationPermission = onRequestLocationPermission,
                 onWebViewReady = onWebViewReady,
                 onWebStateChanged = onWebStateChanged
             )
@@ -271,6 +303,7 @@ internal fun SecondarySplitPane(
                     bookmarks = bookmarks,
                     channels = channels,
                     favoriteChannelIds = favoriteChannelIds,
+                    onLaunchNativeMaps = onLaunchNativeMaps,
                     onOpenWebApp = { url, title, desktop ->
                         onOpenUrlInSecondary(url, desktop, title)
                     },
@@ -384,6 +417,7 @@ private fun SecondaryWebToolbar(
     onForward: () -> Unit,
     onReload: () -> Unit,
     onOpenMaps: () -> Unit,
+    onLaunchNativeMaps: () -> Unit,
     onToggleDesktop: () -> Unit,
     onTapAddressBar: () -> Unit
 ) {
@@ -436,8 +470,16 @@ private fun SecondaryWebToolbar(
         IconButton(onClick = onOpenMaps, modifier = Modifier.size(32.dp)) {
             Icon(
                 Icons.Rounded.Map,
-                contentDescription = "Google Maps",
+                contentDescription = "Google Maps เว็บ (จอล่าง)",
                 tint = EvEmerald,
+                modifier = Modifier.size(17.dp)
+            )
+        }
+        IconButton(onClick = onLaunchNativeMaps, modifier = Modifier.size(32.dp)) {
+            Icon(
+                Icons.Rounded.Navigation,
+                contentDescription = "เปิดแอป Google Maps ตัวจริง",
+                tint = Color(0xFF60A5FA),
                 modifier = Modifier.size(17.dp)
             )
         }
@@ -462,6 +504,7 @@ private fun SecondaryWebBrowser(
     adBlockEnabled: Boolean,
     blockPopups: Boolean,
     viewModel: MainViewModel,
+    onRequestLocationPermission: ((Boolean) -> Unit) -> Unit,
     onWebViewReady: (WebView) -> Unit,
     onWebStateChanged: (url: String, title: String, canGoBack: Boolean, isLoading: Boolean, error: String?) -> Unit
 ) {
@@ -551,6 +594,7 @@ private fun SecondaryWebBrowser(
                 settings.apply {
                     javaScriptEnabled = true
                     domStorageEnabled = true
+                    setGeolocationEnabled(true)
                     mediaPlaybackRequiresUserGesture = false
                     mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                     useWideViewPort = true
@@ -650,6 +694,19 @@ private fun SecondaryWebBrowser(
                 }
 
                 webChromeClient = object : WebChromeClient() {
+                    override fun onGeolocationPermissionsShowPrompt(
+                        origin: String?,
+                        callback: GeolocationPermissions.Callback?
+                    ) {
+                        if (WebAdBlocker.isTrustedLocationOrigin(origin)) {
+                            onRequestLocationPermission { granted ->
+                                callback?.invoke(origin, granted, false)
+                            }
+                        } else {
+                            callback?.invoke(origin, false, false)
+                        }
+                    }
+
                     override fun onPermissionRequest(request: PermissionRequest?) {
                         val req = request ?: return
                         val protectedMedia = req.resources.filter {
@@ -694,6 +751,7 @@ private fun SecondaryAppsHub(
     bookmarks: List<BookmarkItem>,
     channels: List<M3uChannel>,
     favoriteChannelIds: Set<String>,
+    onLaunchNativeMaps: () -> Unit,
     onOpenWebApp: (url: String, title: String, desktop: Boolean) -> Unit,
     onPlayChannel: (M3uChannel) -> Unit
 ) {
@@ -710,6 +768,45 @@ private fun SecondaryAppsHub(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onLaunchNativeMaps),
+                color = Color(0xFF132642),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, Color(0xFF60A5FA).copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Navigation,
+                        contentDescription = null,
+                        tint = Color(0xFF60A5FA),
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "เปิดแอป Google Maps ตัวจริง (นำทาง)",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "สลับไปนำทางเต็มระบบเมื่อเตรียมออกรถ",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = EvTextSecondary
+                        )
+                    }
+                }
+            }
+        }
+
         item(span = { GridItemSpan(maxLineSpan) }) {
             Text(
                 text = "เปิดแอป / เว็บในจอที่ 2",

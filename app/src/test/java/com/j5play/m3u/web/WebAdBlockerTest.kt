@@ -45,5 +45,25 @@ class WebAdBlockerTest {
         assertTrue(js.contains("__j5IsLandscapeViewport"))
         assertTrue(js.contains("addEventListener('resize'"))
         assertTrue(js.contains("__j5ExitImmersiveFullscreen"))
+        assertTrue(js.contains("watch-video--player-view"))
+    }
+
+    @Test
+    fun neverBlocksNetflixStreamingCdnHosts() {
+        assertFalse(WebAdBlocker.shouldBlock("https://ipv4-c001.1.nflxvideo.net/range/123", isMainFrame = false))
+        assertFalse(WebAdBlocker.shouldBlock("https://assets.nflxext.com/ffe/siteui/player.js", isMainFrame = false))
+        assertFalse(WebAdBlocker.shouldBlock("https://occ-0-1.1.nflxso.net/dnm/api/v6/poster.jpg", isMainFrame = false))
+    }
+
+    @Test
+    fun allowsGeolocationOnlyForTrustedHttpsMapOrigins() {
+        assertTrue(WebAdBlocker.isTrustedLocationOrigin("https://www.google.com"))
+        assertTrue(WebAdBlocker.isTrustedLocationOrigin("https://maps.google.co.th"))
+        assertTrue(WebAdBlocker.isTrustedLocationOrigin("https://www.openstreetmap.org"))
+        assertFalse(WebAdBlocker.isTrustedLocationOrigin("http://www.google.com"))
+        assertFalse(WebAdBlocker.isTrustedLocationOrigin("https://evil-google.com"))
+        assertFalse(WebAdBlocker.isTrustedLocationOrigin("https://ad.doubleclick.net"))
+        assertFalse(WebAdBlocker.isTrustedLocationOrigin(""))
+        assertFalse(WebAdBlocker.isTrustedLocationOrigin(null))
     }
 }

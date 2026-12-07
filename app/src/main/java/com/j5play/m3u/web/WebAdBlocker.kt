@@ -72,14 +72,45 @@ object WebAdBlocker {
     )
 
     /**
-     * Never block core video streaming CDNs or primary page documents.
+     * Never block core video streaming CDNs (YouTube, Netflix) or primary page documents.
      */
     private val protectedHosts: Set<String> = setOf(
         "googlevideo.com",
         "ytimg.com",
         "ggpht.com",
-        "googleusercontent.com"
+        "googleusercontent.com",
+        "netflix.com",
+        "nflxvideo.net",
+        "nflxso.net",
+        "nflxext.com",
+        "nflximg.net",
+        "nflximg.com"
     )
+
+    /**
+     * HTTPS map & navigation origins permitted to request WebView Geolocation (GPS).
+     */
+    private val trustedLocationDomains: Set<String> = setOf(
+        "google.com",
+        "google.co.th",
+        "openstreetmap.org",
+        "waze.com",
+        "here.com",
+        "longdo.com",
+        "bing.com"
+    )
+
+    fun isTrustedLocationOrigin(origin: String?): Boolean {
+        if (origin.isNullOrBlank()) return false
+        val uri = try {
+            URI(origin.trim())
+        } catch (_: Exception) {
+            return false
+        }
+        if (!uri.scheme.equals("https", ignoreCase = true)) return false
+        val host = uri.host?.lowercase()?.trimEnd('.') ?: return false
+        return matchesAnySuffix(host, trustedLocationDomains)
+    }
 
     fun shouldBlock(url: String?, isMainFrame: Boolean): Boolean {
         if (isMainFrame || url.isNullOrBlank()) return false
@@ -203,6 +234,8 @@ object WebAdBlocker {
             window.__j5FindVideoContainer = function() {
               var ytPlayer = document.querySelector('#player-container-id, #movie_player, .html5-video-player');
               if (ytPlayer) return ytPlayer;
+              var nfPlayer = document.querySelector('.watch-video--player-view, [data-uia="video-canvas"]');
+              if (nfPlayer) return nfPlayer;
               return document.querySelector('video');
             };
 
