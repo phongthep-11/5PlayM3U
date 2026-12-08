@@ -1,11 +1,13 @@
 package com.j5play.m3u
 
 import android.Manifest
+import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
+import android.speech.RecognizerIntent
 import android.view.Display
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -34,6 +36,59 @@ class MainActivity : ComponentActivity() {
     private var requestedTheaterTab by mutableStateOf(CarHubTab.SERVICES)
     private var userOpenedSettingsManually by mutableStateOf(false)
     private var pendingLocationPermissionCallback: ((Boolean) -> Unit)? = null
+    private var pendingAudioPermissionCallback: ((Boolean) -> Unit)? = null
+    private var pendingVoiceFallbackCallback: ((List<String>) -> Unit)? = null
+
+    private val audioPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        pendingAudioPermissionCallback?.invoke(granted)
+        pendingAudioPermissionCallback = null
+    }
+
+    private val systemVoiceFallbackLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val matches = if (result.resultCode == Activity.RESULT_OK) {
+            result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS).orEmpty()
+        } else {
+            emptyList()
+        }
+        pendingVoiceFallbackCallback?.invoke(matches)
+        pendingVoiceFallbackCallback = null
+    }
+
+    private fun hasAudioPermission(): Boolean {
+        return ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun requestAudioPermission(onResult: (Boolean) -> Unit) {
+        if (hasAudioPermission()) {
+            onResult(true)
+            return
+        }
+        pendingAudioPermissionCallback = onResult
+        audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
+    private fun launchSystemVoiceFallback(onResults: (List<String>) -> Unit) {
+        pendingVoiceFallbackCallback = onResults
+        val voiceIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "th-TH")
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "th-TH")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "พูดคำสั่ง เช่น เปิด YouTube, เปิด Viu, หาสถานีชาร์จ")
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+        }
+        val launched = runCatching {
+            systemVoiceFallbackLauncher.launch(voiceIntent)
+        }.isSuccess
+        if (!launched) {
+            pendingVoiceFallbackCallback = null
+            viewModel.showToastMessage("อุปกรณ์นี้ยังไม่ได้ติดตั้งบริการรับคำสั่งเสียง (Google Speech Services)")
+        }
+    }
 
     private val locationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -119,6 +174,8 @@ class MainActivity : ComponentActivity() {
                         onPickM3uFile = ::launchM3uPicker,
                         onPickLocalVideo = ::launchLocalVideoPicker,
                         onRequestLocationPermission = ::requestLocationPermission,
+                        onRequestAudioPermission = ::requestAudioPermission,
+                        onLaunchSystemVoiceFallback = ::launchSystemVoiceFallback,
                         onOpenSettingsUi = {
                             userOpenedSettingsManually = true
                             isTheaterMode = false
@@ -134,7 +191,9 @@ class MainActivity : ComponentActivity() {
                         },
                         onPickM3uFile = ::launchM3uPicker,
                         onPickLocalVideo = ::launchLocalVideoPicker,
-                        onRequestLocationPermission = ::requestLocationPermission
+                        onRequestLocationPermission = ::requestLocationPermission,
+                        onRequestAudioPermission = ::requestAudioPermission,
+                        onLaunchSystemVoiceFallback = ::launchSystemVoiceFallback
                     )
                 }
             }

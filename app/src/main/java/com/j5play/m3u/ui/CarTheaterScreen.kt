@@ -70,6 +70,7 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
@@ -173,6 +174,8 @@ import com.j5play.m3u.ui.theme.EvRose
 import com.j5play.m3u.ui.theme.EvSurface
 import com.j5play.m3u.ui.theme.EvSurfaceHigh
 import com.j5play.m3u.ui.theme.EvTextSecondary
+import com.j5play.m3u.voice.VoiceAction
+import com.j5play.m3u.voice.VoiceCommandParser
 import com.j5play.m3u.web.WebAdBlocker
 import java.io.ByteArrayInputStream
 import java.util.concurrent.atomic.AtomicBoolean
@@ -410,6 +413,8 @@ fun CarTheaterScreen(
     onPickM3uFile: () -> Unit = {},
     onPickLocalVideo: () -> Unit = {},
     onRequestLocationPermission: ((Boolean) -> Unit) -> Unit = { it(false) },
+    onRequestAudioPermission: ((Boolean) -> Unit) -> Unit = { it(false) },
+    onLaunchSystemVoiceFallback: ((List<String>) -> Unit) -> Unit = {},
     onOpenSettingsUi: () -> Unit
 ) {
     val carState by viewModel.carState.collectAsState()
@@ -567,6 +572,113 @@ fun CarTheaterScreen(
         }
     }
 
+    val voiceController = rememberVoiceAssistantController(
+        onRequestAudioPermission = onRequestAudioPermission,
+        onLaunchSystemVoiceFallback = onLaunchSystemVoiceFallback,
+        onHypothesesReady = { hypotheses ->
+            val parsed = VoiceCommandParser.parseBest(
+                hypotheses = hypotheses,
+                channels = channels,
+                bookmarks = bookmarks
+            ) ?: return@rememberVoiceAssistantController
+            val (_, action) = parsed
+            carToastMessage = "🎙️ ${VoiceCommandParser.describeAction(action)}"
+            when (action) {
+                is VoiceAction.OpenUrl -> {
+                    viewModel.sendUrlToCar(action.url, action.desktopMode || settings.defaultDesktopMode, action.title)
+                    activeTab = CarHubTab.BROWSER
+                }
+                is VoiceAction.SearchYouTube -> {
+                    viewModel.searchYouTubeOnCar(action.query)
+                    activeTab = CarHubTab.BROWSER
+                }
+                is VoiceAction.PlayChannel -> {
+                    viewModel.playChannelOnCar(action.channel)
+                    activeTab = CarHubTab.VIDEO_LIBRARY
+                }
+                VoiceAction.OpenVideoLibrary -> {
+                    activeTab = CarHubTab.VIDEO_LIBRARY
+                }
+                VoiceAction.OpenServicesHub -> {
+                    immersiveFullscreen = false
+                    activeTab = CarHubTab.SERVICES
+                }
+                VoiceAction.OpenEvChargers -> {
+                    openEvChargersInSplitAction()
+                }
+                VoiceAction.NextChannel -> {
+                    viewModel.carBridge.playNextChannel()
+                }
+                VoiceAction.PreviousChannel -> {
+                    viewModel.carBridge.playPreviousChannel()
+                }
+                VoiceAction.PausePlayback -> {
+                    viewModel.carBridge.pauseAllPlayback()
+                }
+                VoiceAction.ResumePlayback -> {
+                    if (activeTab == CarHubTab.VIDEO_LIBRARY || carState.mode == CarDisplayMode.M3U_PLAYER) {
+                        if (!carState.isPlaying) viewModel.carBridge.togglePlayPause()
+                    } else {
+                        webViewRef?.evaluateJavascript(
+                            "(function(){ var v=document.querySelector('video,audio'); if(v && v.paused) v.play(); })();",
+                            null
+                        )
+                    }
+                }
+                is VoiceAction.SeekRelative -> {
+                    webViewRef?.evaluateJavascript(WebAdBlocker.cinemaSeekJs(action.deltaSeconds), null)
+                }
+                is VoiceAction.SetFullscreen -> {
+                    if (action.enabled) {
+                        if (activeTab == CarHubTab.BROWSER) {
+                            viewModel.carBridge.toggleWebFullscreen()
+                        }
+                        immersiveFullscreen = true
+                    } else {
+                        exitHtml5FullscreenCallback?.invoke()
+                        if (activeTab == CarHubTab.BROWSER && carState.isWebFullscreen) {
+                            webViewRef?.evaluateJavascript(
+                                "window.__j5ExitImmersiveFullscreen && window.__j5ExitImmersiveFullscreen();",
+                                null
+                            )
+                        }
+                        immersiveFullscreen = false
+                    }
+                }
+                is VoiceAction.SetMute -> {
+                    if (activeTab == CarHubTab.VIDEO_LIBRARY) {
+                        m3uMuted = action.muted
+                    } else {
+                        primaryWebMuted = action.muted
+                    }
+                }
+                is VoiceAction.SetSplitScreen -> {
+                    viewModel.updateSplitScreenEnabled(action.enabled)
+                }
+                is VoiceAction.SetNightDimmer -> {
+                    if (action.enabled) {
+                        if (nightDimmer == NightDimmerLevel.OFF) {
+                            viewModel.updateNightDimmerLevel(NightDimmerLevel.MEDIUM)
+                        } else {
+                            viewModel.cycleNightDimmerLevel()
+                        }
+                    } else {
+                        viewModel.updateNightDimmerLevel(NightDimmerLevel.OFF)
+                    }
+                }
+                is VoiceAction.SetSleepTimer -> {
+                    viewModel.setSleepTimerMinutes(action.minutes)
+                }
+                VoiceAction.SaveContinueWatching -> {
+                    saveCurrentContinueWatching()
+                }
+                VoiceAction.Reload -> {
+                    viewModel.carBridge.webReload()
+                }
+            }
+        }
+    )
+
     // Automatically switch to Browser or Video Library when an external command arrives
     LaunchedEffect(Unit) {
         viewModel.carBridge.commands.collect { cmd ->
@@ -620,13 +732,15 @@ fun CarTheaterScreen(
     }
 
     BackHandler(
-        enabled = exitHtml5FullscreenCallback != null ||
+        enabled = voiceController.isOverlayVisible ||
+            exitHtml5FullscreenCallback != null ||
             immersiveFullscreen ||
             (activeTab == CarHubTab.BROWSER && (carState.isWebFullscreen || carState.canGoBack)) ||
             (splitEnabled && secondaryMode == SecondaryPaneMode.WEB2 && secondaryCanGoBack) ||
             activeTab != CarHubTab.SERVICES
     ) {
         when {
+            voiceController.isOverlayVisible -> voiceController.dismiss()
             exitHtml5FullscreenCallback != null -> exitHtml5FullscreenCallback?.invoke()
             immersiveFullscreen -> {
                 if (activeTab == CarHubTab.BROWSER && carState.isWebFullscreen) {
@@ -944,8 +1058,8 @@ fun CarTheaterScreen(
         recentChannelIds = recentChannelIds,
         localVideos = localVideos,
         immersiveFullscreen = immersiveFullscreen,
-        primaryWebMuted = primaryWebMuted,
-        m3uMuted = m3uMuted,
+        primaryWebMuted = primaryWebMuted || voiceController.isListening,
+        m3uMuted = m3uMuted || voiceController.isListening,
         allowedRedirectHost = allowedRedirectHost,
         blockedRedirectUrl = blockedRedirectUrl,
         onToggleM3uMute = { m3uMuted = !m3uMuted },
@@ -975,7 +1089,7 @@ fun CarTheaterScreen(
         secondaryUrl = secondaryUrl,
         secondaryTitle = secondaryTitle,
         secondaryDesktopMode = secondaryDesktopMode,
-        secondaryMuted = secondaryWebMuted,
+        secondaryMuted = secondaryWebMuted || voiceController.isListening,
         secondaryCanGoBack = secondaryCanGoBack,
         secondaryIsLoading = secondaryIsLoading,
         secondaryErrorMessage = secondaryErrorMessage,
@@ -987,7 +1101,7 @@ fun CarTheaterScreen(
         recentChannelIds = recentChannelIds,
         localVideos = localVideos,
         primaryShowsVideoLibrary = activeTab == CarHubTab.VIDEO_LIBRARY,
-        m3uMuted = m3uMuted,
+        m3uMuted = m3uMuted || voiceController.isListening,
         onToggleM3uMute = { m3uMuted = !m3uMuted },
         onSelectMode = { viewModel.updateSecondaryPaneMode(it) },
         onCycleRatio = { viewModel.cycleSplitPaneRatio() },
@@ -1069,6 +1183,7 @@ fun CarTheaterScreen(
                             viewModel.cycleNightDimmerLevel()
                         },
                         onOpenSleepTimer = { showSleepTimerDialog = true },
+                        onStartVoiceCommand = { voiceController.startVoiceCommand() },
                         onOpenSearch = { showSearchDialog = true },
                         onToggleImmersive = { immersiveFullscreen = true },
                         onOpenSettings = onOpenSettingsUi
@@ -1278,6 +1393,17 @@ fun CarTheaterScreen(
                                 )
                             }
                         }
+                        IconButton(
+                            onClick = { voiceController.startVoiceCommand() },
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.Mic,
+                                contentDescription = "สั่งงานด้วยเสียง",
+                                tint = EvCyan,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                         if (sleepTimerRemainingSec > 0L) {
                             Text(
                                 text = CinemaTimeFormat.formatTimestamp(sleepTimerRemainingSec),
@@ -1406,6 +1532,9 @@ fun CarTheaterScreen(
                 }
             }
 
+            // In-app Obsidian Glass Voice Listening Overlay
+            VoiceAssistantOverlay(controller = voiceController)
+
             // Touch-transparent Night Dimmer overlay (never intercepts taps or drags)
             if (nightDimmer.overlayAlpha > 0f) {
                 Box(
@@ -1488,6 +1617,7 @@ private fun CarSegmentedHeaderBar(
     onToggleSplitScreen: () -> Unit,
     onCycleNightDimmer: () -> Unit,
     onOpenSleepTimer: () -> Unit,
+    onStartVoiceCommand: () -> Unit,
     onOpenSearch: () -> Unit,
     onToggleImmersive: () -> Unit,
     onOpenSettings: () -> Unit
@@ -1628,6 +1758,14 @@ private fun CarSegmentedHeaderBar(
                             )
                         }
                     }
+                }
+                IconButton(onClick = onStartVoiceCommand, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        Icons.Rounded.Mic,
+                        contentDescription = "สั่งงานด้วยเสียง",
+                        tint = EvCyan,
+                        modifier = Modifier.size(19.dp)
+                    )
                 }
                 IconButton(onClick = onOpenSearch, modifier = Modifier.size(36.dp)) {
                     Icon(

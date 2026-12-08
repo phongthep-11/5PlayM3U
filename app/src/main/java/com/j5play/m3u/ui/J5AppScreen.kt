@@ -63,6 +63,7 @@ import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.MyLocation
@@ -165,6 +166,8 @@ import com.j5play.m3u.ui.theme.EvTextPrimary
 import com.j5play.m3u.ui.theme.EvTextSecondary
 import com.j5play.m3u.updater.ReleaseUpdateInfo
 import com.j5play.m3u.updater.UpdateUiState
+import com.j5play.m3u.voice.VoiceAction
+import com.j5play.m3u.voice.VoiceCommandParser
 
 private enum class AppTab(val label: String, val icon: ImageVector) {
     HOME("หน้าหลัก", Icons.Rounded.Home),
@@ -211,7 +214,9 @@ fun J5AppScreen(
     onEnterTheaterMode: (CarHubTab) -> Unit = {},
     onPickM3uFile: () -> Unit,
     onPickLocalVideo: () -> Unit = {},
-    onRequestLocationPermission: ((Boolean) -> Unit) -> Unit = { it(false) }
+    onRequestLocationPermission: ((Boolean) -> Unit) -> Unit = { it(false) },
+    onRequestAudioPermission: ((Boolean) -> Unit) -> Unit = { it(false) },
+    onLaunchSystemVoiceFallback: ((List<String>) -> Unit) -> Unit = {}
 ) {
     val bookmarks by viewModel.bookmarks.collectAsState()
     val webHistory by viewModel.webHistory.collectAsState()
@@ -231,6 +236,59 @@ fun J5AppScreen(
     var selectedTab by remember { mutableStateOf(AppTab.HOME) }
     var showUpdateDialogFor by remember { mutableStateOf<ReleaseUpdateInfo?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    val voiceController = rememberVoiceAssistantController(
+        onRequestAudioPermission = onRequestAudioPermission,
+        onLaunchSystemVoiceFallback = onLaunchSystemVoiceFallback,
+        onHypothesesReady = { hypotheses ->
+            val parsed = VoiceCommandParser.parseBest(
+                hypotheses = hypotheses,
+                channels = channels,
+                bookmarks = bookmarks
+            ) ?: return@rememberVoiceAssistantController
+            val (_, action) = parsed
+            viewModel.showToastMessage("🎙️ ${VoiceCommandParser.describeAction(action)}")
+            when (action) {
+                is VoiceAction.OpenUrl -> {
+                    viewModel.sendUrlToCar(action.url, action.desktopMode || settings.defaultDesktopMode, action.title)
+                    onEnterTheaterMode(CarHubTab.BROWSER)
+                }
+                is VoiceAction.SearchYouTube -> {
+                    viewModel.searchYouTubeOnCar(action.query)
+                    onEnterTheaterMode(CarHubTab.BROWSER)
+                }
+                is VoiceAction.PlayChannel -> {
+                    viewModel.playChannelOnCar(action.channel)
+                    onEnterTheaterMode(CarHubTab.VIDEO_LIBRARY)
+                }
+                VoiceAction.OpenVideoLibrary -> {
+                    onEnterTheaterMode(CarHubTab.VIDEO_LIBRARY)
+                }
+                VoiceAction.OpenServicesHub -> {
+                    onEnterTheaterMode(CarHubTab.SERVICES)
+                }
+                VoiceAction.OpenEvChargers -> {
+                    viewModel.updateSecondaryWebUrl(EV_CHARGER_MAPS_URL)
+                    viewModel.updateSecondaryPaneMode(com.j5play.m3u.data.SecondaryPaneMode.WEB2)
+                    viewModel.updateSplitScreenEnabled(true)
+                    onEnterTheaterMode(CarHubTab.BROWSER)
+                }
+                VoiceAction.NextChannel -> viewModel.carBridge.playNextChannel()
+                VoiceAction.PreviousChannel -> viewModel.carBridge.playPreviousChannel()
+                VoiceAction.PausePlayback -> viewModel.carBridge.pauseAllPlayback()
+                VoiceAction.ResumePlayback -> viewModel.carBridge.togglePlayPause()
+                is VoiceAction.SetSplitScreen -> viewModel.updateSplitScreenEnabled(action.enabled)
+                is VoiceAction.SetNightDimmer -> {
+                    viewModel.updateNightDimmerLevel(
+                        if (action.enabled) NightDimmerLevel.MEDIUM else NightDimmerLevel.OFF
+                    )
+                }
+                is VoiceAction.SetSleepTimer -> viewModel.setSleepTimerMinutes(action.minutes)
+                VoiceAction.Reload -> viewModel.carBridge.webReload()
+                else -> onEnterTheaterMode(CarHubTab.BROWSER)
+            }
+        }
+    )
 
     LaunchedEffect(Unit) {
         viewModel.messages.collect { msg ->
@@ -261,6 +319,7 @@ fun J5AppScreen(
         )
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         containerColor = EvBgDeep,
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -360,6 +419,7 @@ fun J5AppScreen(
                         adBlockEnabled = settings.adBlockEnabled,
                         blockedAdsCount = carState.blockedAdsCount,
                         onLaunchCarBrowser = { onEnterTheaterMode(it) },
+                        onStartVoiceCommand = { voiceController.startVoiceCommand() },
                         onOpenPortal = { url, title, desktop ->
                             viewModel.sendUrlToCar(url, desktop, title)
                             onEnterTheaterMode(CarHubTab.BROWSER)
@@ -462,12 +522,15 @@ fun J5AppScreen(
                         onAutoFullscreenChanged = { viewModel.updateAutoFullscreenVideo(it) },
                         onAutoReconnectChanged = { viewModel.updateAutoReconnectStreams(it) },
                         onRequestLocationPermission = onRequestLocationPermission,
+                        onRequestAudioPermission = onRequestAudioPermission,
                         onClearWebsiteData = { viewModel.clearWebsiteDataAndCache() },
                         onNotify = { viewModel.showToastMessage(it) }
                     )
                 }
             }
         }
+    }
+    VoiceAssistantOverlay(controller = voiceController)
     }
 }
 
@@ -539,6 +602,7 @@ private fun HomeTab(
     adBlockEnabled: Boolean,
     blockedAdsCount: Int,
     onLaunchCarBrowser: (CarHubTab) -> Unit,
+    onStartVoiceCommand: () -> Unit,
     onOpenPortal: (url: String, title: String, desktop: Boolean) -> Unit,
     onResumeContinueWatching: (ContinueWatchingItem) -> Unit,
     onDeleteContinueWatching: (String) -> Unit,
@@ -666,21 +730,31 @@ private fun HomeTab(
                     shape = RoundedCornerShape(16.dp),
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = EvCyan) },
                     trailingIcon = {
-                        if (searchInput.isNotBlank()) {
-                            IconButton(onClick = { onSendUrl(searchInput, desktopMode, null) }) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .clip(CircleShape)
-                                        .background(EvCyan),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        Icons.AutoMirrored.Rounded.ArrowForward,
-                                        contentDescription = "เปิด",
-                                        tint = Color(0xFF041D2E),
-                                        modifier = Modifier.size(18.dp)
-                                    )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = onStartVoiceCommand) {
+                                Icon(
+                                    Icons.Rounded.Mic,
+                                    contentDescription = "สั่งงานด้วยเสียง",
+                                    tint = EvCyan,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
+                            if (searchInput.isNotBlank()) {
+                                IconButton(onClick = { onSendUrl(searchInput, desktopMode, null) }) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(32.dp)
+                                            .clip(CircleShape)
+                                            .background(EvCyan),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            Icons.AutoMirrored.Rounded.ArrowForward,
+                                            contentDescription = "เปิด",
+                                            tint = Color(0xFF041D2E),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1719,6 +1793,7 @@ private fun SettingsTab(
     onAutoFullscreenChanged: (Boolean) -> Unit,
     onAutoReconnectChanged: (Boolean) -> Unit,
     onRequestLocationPermission: ((Boolean) -> Unit) -> Unit,
+    onRequestAudioPermission: ((Boolean) -> Unit) -> Unit,
     onClearWebsiteData: () -> Unit,
     onNotify: (String) -> Unit
 ) {
@@ -1732,6 +1807,12 @@ private fun SettingsTab(
             ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
                 PackageManager.PERMISSION_GRANTED ||
                 ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+                PackageManager.PERMISSION_GRANTED
+        )
+    }
+    var hasMicPermission by remember(context) {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
                 PackageManager.PERMISSION_GRANTED
         )
     }
@@ -2046,6 +2127,34 @@ private fun SettingsTab(
                         text = if (hasGpsPermission) "เปิดอยู่" else "อนุญาต",
                         style = MaterialTheme.typography.labelLarge,
                         color = if (hasGpsPermission) EvEmerald else EvCyan,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            )
+            SubtleDivider()
+            SettingRowItem(
+                icon = Icons.Rounded.Mic,
+                iconTint = if (hasMicPermission) EvEmerald else EvCyan,
+                title = "สิทธิ์ไมโครโฟนสำหรับสั่งงานด้วยเสียง",
+                subtitle = if (hasMicPermission) {
+                    "อนุญาตแล้ว — พูด \"เปิด YouTube\" หรือค้นหาคลิปบนจอรถได้ทันที"
+                } else {
+                    "แตะเพื่ออนุญาตสิทธิ์ไมโครโฟนสำหรับปุ่มสั่งงานด้วยเสียง"
+                },
+                onClick = {
+                    onRequestAudioPermission { granted ->
+                        hasMicPermission = granted
+                        onNotify(
+                            if (granted) "เปิดสิทธิ์ไมโครโฟนสำหรับสั่งงานด้วยเสียงแล้ว"
+                            else "ยังไม่ได้รับอนุญาตสิทธิ์ไมโครโฟน"
+                        )
+                    }
+                },
+                trailing = {
+                    Text(
+                        text = if (hasMicPermission) "เปิดอยู่" else "อนุญาต",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (hasMicPermission) EvEmerald else EvCyan,
                         fontWeight = FontWeight.Bold
                     )
                 }
