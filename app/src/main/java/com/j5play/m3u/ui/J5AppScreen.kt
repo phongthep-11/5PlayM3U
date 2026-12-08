@@ -42,6 +42,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Cast
@@ -62,6 +63,7 @@ import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Navigation
@@ -69,6 +71,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SkipNext
@@ -128,10 +131,13 @@ import com.j5play.m3u.data.BookmarkItem
 import com.j5play.m3u.data.CarDisplayMode
 import com.j5play.m3u.data.CarRuntimeState
 import com.j5play.m3u.data.CarUiScale
+import com.j5play.m3u.data.CinemaTimeFormat
+import com.j5play.m3u.data.ContinueWatchingItem
 import com.j5play.m3u.data.LocalVideoItem
 import com.j5play.m3u.data.M3uChannel
 import com.j5play.m3u.data.M3uPlaylistSource
 import com.j5play.m3u.data.NightDimmerLevel
+import com.j5play.m3u.data.SleepTimerPreset
 import com.j5play.m3u.data.SplitPaneRatio
 import com.j5play.m3u.data.WebHistoryItem
 import com.j5play.m3u.ui.components.ChannelLogoAvatar
@@ -189,10 +195,14 @@ private val homeQuickPortals = listOf(
     QuickPortal("Google Maps", "https://www.google.com/maps", Color(0xFF34A853), Icons.Rounded.Map),
     QuickPortal("Spotify", "https://open.spotify.com", Color(0xFF1ED760), Icons.Rounded.MusicNote, desktop = true),
     QuickPortal("YT Music", "https://music.youtube.com", Color(0xFFFF2E55), Icons.Rounded.MusicNote),
-    QuickPortal("TikTok", "https://www.tiktok.com", Color(0xFF25F4EE), Icons.Rounded.MusicNote),
+    QuickPortal("Viu", "https://www.viu.com", Color(0xFFFBBF24), Icons.Rounded.Movie),
+    QuickPortal("iQIYI", "https://www.iq.com", Color(0xFF00CC36), Icons.Rounded.Movie),
+    QuickPortal("WeTV", "https://wetv.vip", Color(0xFF38BDF8), Icons.Rounded.Movie),
+    QuickPortal("Bilibili", "https://www.bilibili.tv", Color(0xFFFB7299), Icons.Rounded.Movie),
+    QuickPortal("TrueID", "https://movie.trueid.net", Color(0xFFEF4444), Icons.Rounded.Movie),
+    QuickPortal("Plex", "https://app.plex.tv", Color(0xFFE5A00D), Icons.Rounded.Movie, desktop = true),
     QuickPortal("Thai PBS", "https://www.thaipbs.or.th/live", Color(0xFFF97316), Icons.Rounded.LiveTv),
-    QuickPortal("3Plus", "https://ch3plus.com/live", Color(0xFF38BDF8), Icons.Rounded.LiveTv),
-    QuickPortal("Google", "https://www.google.com", Color(0xFF60A5FA), Icons.Rounded.Search)
+    QuickPortal("3Plus", "https://ch3plus.com/live", Color(0xFF38BDF8), Icons.Rounded.LiveTv)
 )
 
 @Composable
@@ -205,6 +215,8 @@ fun J5AppScreen(
 ) {
     val bookmarks by viewModel.bookmarks.collectAsState()
     val webHistory by viewModel.webHistory.collectAsState()
+    val continueWatching by viewModel.continueWatching.collectAsState()
+    val sleepTimerRemainingSec by viewModel.sleepTimerRemainingSec.collectAsState()
     val playlists by viewModel.playlists.collectAsState()
     val channels by viewModel.channels.collectAsState()
     val favoriteChannelIds by viewModel.favoriteChannelIds.collectAsState()
@@ -341,6 +353,7 @@ fun J5AppScreen(
                     AppTab.HOME -> HomeTab(
                         bookmarks = bookmarks,
                         webHistory = webHistory,
+                        continueWatching = continueWatching,
                         channelCount = channels.size,
                         localVideoCount = localVideos.size,
                         defaultDesktopMode = settings.defaultDesktopMode,
@@ -351,6 +364,11 @@ fun J5AppScreen(
                             viewModel.sendUrlToCar(url, desktop, title)
                             onEnterTheaterMode(CarHubTab.BROWSER)
                         },
+                        onResumeContinueWatching = { item ->
+                            viewModel.resumeContinueWatching(item)
+                            onEnterTheaterMode(CarHubTab.BROWSER)
+                        },
+                        onDeleteContinueWatching = { viewModel.deleteContinueWatching(it) },
                         onSendUrl = { url, desktop, title ->
                             viewModel.sendUrlToCar(url, desktop, title)
                             onEnterTheaterMode(CarHubTab.BROWSER)
@@ -425,6 +443,7 @@ fun J5AppScreen(
                     AppTab.SETTINGS -> SettingsTab(
                         settings = settings,
                         carState = carState,
+                        sleepTimerRemainingSec = sleepTimerRemainingSec,
                         updateState = updateState,
                         onCheckUpdate = { viewModel.checkForCloudUpdate(silent = false) },
                         onDownloadUpdate = { viewModel.downloadAndInstallUpdate(it) },
@@ -434,9 +453,11 @@ fun J5AppScreen(
                         onSplitScreenChanged = { viewModel.updateSplitScreenEnabled(it) },
                         onSplitRatioChanged = { viewModel.updateSplitPaneRatio(it) },
                         onNightDimmerChanged = { viewModel.updateNightDimmerLevel(it) },
+                        onSleepTimerSelected = { viewModel.setSleepTimerMinutes(it) },
                         onZoomChanged = { viewModel.updateDefaultZoom(it) },
                         onDesktopChanged = { viewModel.updateDefaultDesktopMode(it) },
                         onBlockPopupsChanged = { viewModel.updateBlockPopups(it) },
+                        onRedirectShieldChanged = { viewModel.updateRedirectShieldEnabled(it) },
                         onAdBlockChanged = { viewModel.updateAdBlockEnabled(it) },
                         onAutoFullscreenChanged = { viewModel.updateAutoFullscreenVideo(it) },
                         onAutoReconnectChanged = { viewModel.updateAutoReconnectStreams(it) },
@@ -511,6 +532,7 @@ private fun FloatingGlassBottomBar(
 private fun HomeTab(
     bookmarks: List<BookmarkItem>,
     webHistory: List<WebHistoryItem>,
+    continueWatching: List<ContinueWatchingItem>,
     channelCount: Int,
     localVideoCount: Int,
     defaultDesktopMode: Boolean,
@@ -518,6 +540,8 @@ private fun HomeTab(
     blockedAdsCount: Int,
     onLaunchCarBrowser: (CarHubTab) -> Unit,
     onOpenPortal: (url: String, title: String, desktop: Boolean) -> Unit,
+    onResumeContinueWatching: (ContinueWatchingItem) -> Unit,
+    onDeleteContinueWatching: (String) -> Unit,
     onSendUrl: (String, Boolean, String?) -> Unit,
     onPreviewUrl: (String, String, Boolean) -> Unit,
     onAddBookmark: (String, String, String, Boolean) -> Unit,
@@ -715,9 +739,76 @@ private fun HomeTab(
             }
         }
 
-        // Quick Streaming Services Grid (2 rows of 4 clean glass tiles)
+        // Continue Watching Strip (Online Movies & Series)
+        if (continueWatching.isNotEmpty()) {
+            item {
+                SectionHeader(title = "ดูต่อจากที่ค้างไว้")
+                Spacer(Modifier.height(10.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    continueWatching.take(5).forEach { cw ->
+                        val progress = CinemaTimeFormat.progressFraction(cw.positionSeconds, cw.durationSeconds)
+                        GlassCard(
+                            contentPadding = 12.dp,
+                            cornerRadius = 16.dp,
+                            borderColor = EvAmber.copy(alpha = 0.25f),
+                            onClick = { onResumeContinueWatching(cw) }
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                IconWell(icon = Icons.Rounded.Movie, tint = EvAmber, size = 38.dp)
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = cw.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = EvTextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = if (cw.positionSeconds > 0L) {
+                                            "ค้างที่ ${CinemaTimeFormat.formatTimestamp(cw.positionSeconds)}" +
+                                                if (cw.durationSeconds > 0L) " / ${CinemaTimeFormat.formatTimestamp(cw.durationSeconds)}" else "" +
+                                                " • ${cleanDomain(cw.url)}"
+                                        } else {
+                                            cleanDomain(cw.url)
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = EvCyan,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (progress > 0f) {
+                                        Spacer(Modifier.height(5.dp))
+                                        LinearProgressIndicator(
+                                            progress = { progress },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(3.dp)
+                                                .clip(RoundedCornerShape(50)),
+                                            color = EvAmber,
+                                            trackColor = Color.White.copy(alpha = 0.10f)
+                                        )
+                                    }
+                                }
+                                IconButton(onClick = { onResumeContinueWatching(cw) }) {
+                                    Icon(Icons.Rounded.PlayArrow, contentDescription = "ดูต่อ", tint = EvCyan)
+                                }
+                                IconButton(onClick = { onDeleteContinueWatching(cw.id) }) {
+                                    Icon(Icons.Rounded.Delete, contentDescription = "ลบ", tint = EvTextMuted)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Quick Streaming & Movie Services Grid (3 rows of 4 clean glass tiles)
         item {
-            SectionHeader(title = "บริการยอดนิยม")
+            SectionHeader(title = "หนัง ซีรีส์ และบริการยอดนิยม")
             Spacer(Modifier.height(10.dp))
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 homeQuickPortals.chunked(4).forEach { rowItems ->
@@ -1609,6 +1700,7 @@ private fun RemoteQuickCell(
 private fun SettingsTab(
     settings: AppSettings,
     carState: CarRuntimeState,
+    sleepTimerRemainingSec: Long,
     updateState: UpdateUiState,
     onCheckUpdate: () -> Unit,
     onDownloadUpdate: (ReleaseUpdateInfo) -> Unit,
@@ -1618,9 +1710,11 @@ private fun SettingsTab(
     onSplitScreenChanged: (Boolean) -> Unit,
     onSplitRatioChanged: (SplitPaneRatio) -> Unit,
     onNightDimmerChanged: (NightDimmerLevel) -> Unit,
+    onSleepTimerSelected: (Int) -> Unit,
     onZoomChanged: (Int) -> Unit,
     onDesktopChanged: (Boolean) -> Unit,
     onBlockPopupsChanged: (Boolean) -> Unit,
+    onRedirectShieldChanged: (Boolean) -> Unit,
     onAdBlockChanged: (Boolean) -> Unit,
     onAutoFullscreenChanged: (Boolean) -> Unit,
     onAutoReconnectChanged: (Boolean) -> Unit,
@@ -1831,6 +1925,42 @@ private fun SettingsTab(
                 labelProvider = { it.shortLabel },
                 onSelect = onNightDimmerChanged
             )
+            Spacer(Modifier.height(14.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconWell(icon = Icons.Rounded.Bedtime, tint = EvIndigo, size = 34.dp, iconSize = 18.dp)
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text(
+                        text = "ตั้งเวลาหยุดเล่นอัตโนมัติ (Sleep Timer)",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = EvTextPrimary
+                    )
+                    Text(
+                        text = if (sleepTimerRemainingSec > 0L) {
+                            "กำลังนับถอยหลัง: เหลืออีก ${CinemaTimeFormat.formatTimestamp(sleepTimerRemainingSec)}"
+                        } else {
+                            "หยุดเล่นหนัง/YouTube/ทีวีอัตโนมัติเมื่อครบเวลาพักผ่อน"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (sleepTimerRemainingSec > 0L) EvCyan else EvTextSecondary
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                SleepTimerPreset.entries.forEach { preset ->
+                    FilterChip(
+                        selected = preset == SleepTimerPreset.OFF && sleepTimerRemainingSec == 0L,
+                        onClick = { onSleepTimerSelected(preset.minutes) },
+                        label = { Text(preset.label) }
+                    )
+                }
+            }
         }
 
         // 3. Grouped Browser Preferences (Apple Settings style)
@@ -1879,9 +2009,17 @@ private fun SettingsTab(
             )
             SubtleDivider()
             SettingRowItem(
+                icon = Icons.Rounded.Security,
+                iconTint = EvEmerald,
+                title = "เกราะกันเด้งออกนอกเว็บดูหนัง (Redirect Shield)",
+                subtitle = "บล็อกป๊อปอัปแฝงและลิงก์พาหลุดหน้า (บล็อกแล้ว ${carState.blockedRedirectsCount} ครั้ง)",
+                trailing = { Switch(checked = settings.redirectShieldEnabled, onCheckedChange = onRedirectShieldChanged) }
+            )
+            SubtleDivider()
+            SettingRowItem(
                 icon = Icons.Rounded.Block,
                 iconTint = EvAmber,
-                title = "บล็อกป๊อปอัปและลิงก์เด้งออก",
+                title = "บล็อกป๊อปอัปและหน้าต่างเด้งใหม่",
                 trailing = { Switch(checked = settings.blockPopups, onCheckedChange = onBlockPopupsChanged) }
             )
             SubtleDivider()

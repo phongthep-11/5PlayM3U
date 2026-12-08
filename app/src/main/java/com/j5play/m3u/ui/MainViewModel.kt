@@ -14,6 +14,8 @@ import com.j5play.m3u.data.AppSettings
 import com.j5play.m3u.data.BookmarkItem
 import com.j5play.m3u.data.CarRuntimeState
 import com.j5play.m3u.data.CarUiScale
+import com.j5play.m3u.data.CinemaTimeFormat
+import com.j5play.m3u.data.ContinueWatchingItem
 import com.j5play.m3u.data.LocalVideoItem
 import com.j5play.m3u.data.M3uChannel
 import com.j5play.m3u.data.M3uNetworkFetcher
@@ -31,6 +33,8 @@ import com.j5play.m3u.web.WebAdBlocker
 import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -57,6 +61,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val channels: StateFlow<List<M3uChannel>> = repository.channels
     val favoriteChannelIds: StateFlow<Set<String>> = repository.favoriteChannelIds
     val recentChannelIds: StateFlow<List<String>> = repository.recentChannelIds
+    val continueWatching: StateFlow<List<ContinueWatchingItem>> = repository.continueWatching
     val localVideos: StateFlow<List<LocalVideoItem>> = repository.localVideos
     val settings: StateFlow<AppSettings> = repository.settings
     val carState: StateFlow<CarRuntimeState> = carBridge.state
@@ -72,6 +77,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _updateState = MutableStateFlow<UpdateUiState>(UpdateUiState.Idle)
     val updateState: StateFlow<UpdateUiState> = _updateState.asStateFlow()
+
+    private val _sleepTimerRemainingSec = MutableStateFlow(0L)
+    val sleepTimerRemainingSec: StateFlow<Long> = _sleepTimerRemainingSec.asStateFlow()
+    private var sleepTimerJob: Job? = null
 
     init {
         checkForCloudUpdate(silent = true)
@@ -222,6 +231,77 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             desktopMode = item.desktopMode
         )
         notify("บันทึก \"${item.title}\" เป็น Bookmark แล้ว")
+    }
+
+    // ---- Continue Watching & Sleep Timer (Online Cinema) ----
+
+    fun saveContinueWatching(
+        title: String,
+        url: String,
+        desktopMode: Boolean,
+        positionSeconds: Long,
+        durationSeconds: Long
+    ) {
+        if (url.isBlank() || url.startsWith("about:", ignoreCase = true)) {
+            notify("ยังไม่มีหน้าหนัง/วิดีโอที่พร้อมบันทึก")
+            return
+        }
+        val saved = repository.saveContinueWatching(
+            title = title,
+            url = url,
+            desktopMode = desktopMode,
+            positionSeconds = positionSeconds,
+            durationSeconds = durationSeconds
+        )
+        val suffix = if (saved.positionSeconds > 0L) {
+            " ที่เวลา ${CinemaTimeFormat.formatTimestamp(saved.positionSeconds)}"
+        } else {
+            ""
+        }
+        notify("บันทึกดูค้างไว้ \"${saved.title}\"$suffix แล้ว")
+    }
+
+    fun resumeContinueWatching(item: ContinueWatchingItem) {
+        carBridge.openUrl(
+            url = item.url,
+            desktopMode = item.desktopMode,
+            titleHint = item.title,
+            resumePositionSeconds = item.positionSeconds
+        )
+        val suffix = if (item.positionSeconds > 0L) {
+            " (ต่อที่ ${CinemaTimeFormat.formatTimestamp(item.positionSeconds)})"
+        } else {
+            ""
+        }
+        notify("กำลังเปิดดูต่อ \"${item.title}\"$suffix")
+    }
+
+    fun deleteContinueWatching(id: String) {
+        repository.deleteContinueWatching(id)
+        notify("ลบออกจากรายการดูค้างไว้แล้ว")
+    }
+
+    fun setSleepTimerMinutes(minutes: Int) {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        if (minutes <= 0) {
+            _sleepTimerRemainingSec.value = 0L
+            notify("ปิดตัวตั้งเวลาหยุดเล่น (Sleep Timer) แล้ว")
+            return
+        }
+        val totalSeconds = minutes.toLong() * 60L
+        _sleepTimerRemainingSec.value = totalSeconds
+        notify("ตั้งเวลาหยุดเล่นอัตโนมัติใน $minutes นาทีแล้ว")
+        sleepTimerJob = viewModelScope.launch {
+            var remaining = totalSeconds
+            while (remaining > 0L) {
+                delay(1_000L)
+                remaining -= 1L
+                _sleepTimerRemainingSec.value = remaining
+            }
+            carBridge.pauseAllPlayback()
+            notify("ครบเวลา Sleep Timer แล้ว — หยุดเล่นวิดีโออัตโนมัติ")
+        }
     }
 
     // ---- M3U Playlists & Channels ----
@@ -415,9 +495,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         carBridge.syncWebPreferences(
             adBlockEnabled = settings.value.adBlockEnabled,
             autoFullscreenVideo = settings.value.autoFullscreenVideo,
-            blockPopups = enabled
+            blockPopups = enabled,
+            redirectShieldEnabled = settings.value.redirectShieldEnabled
         )
         notify(if (enabled) "เปิดบล็อกป๊อปอัปแล้ว" else "ปิดบล็อกป๊อปอัปแล้ว")
+    }
+
+    fun updateRedirectShieldEnabled(enabled: Boolean) {
+        repository.updateSettings { it.copy(redirectShieldEnabled = enabled) }
+        carBridge.syncWebPreferences(
+            adBlockEnabled = settings.value.adBlockEnabled,
+            autoFullscreenVideo = settings.value.autoFullscreenVideo,
+            blockPopups = settings.value.blockPopups,
+            redirectShieldEnabled = enabled
+        )
+        notify(
+            if (enabled) "เปิดเกราะกันเด้งออกนอกเว็บดูหนัง (Redirect Shield) แล้ว"
+            else "ปิดเกราะกันเด้งออกนอกเว็บดูหนังแล้ว"
+        )
     }
 
     fun updateAdBlockEnabled(enabled: Boolean) {
@@ -425,7 +520,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         carBridge.syncWebPreferences(
             adBlockEnabled = enabled,
             autoFullscreenVideo = settings.value.autoFullscreenVideo,
-            blockPopups = settings.value.blockPopups
+            blockPopups = settings.value.blockPopups,
+            redirectShieldEnabled = settings.value.redirectShieldEnabled
         )
         notify(if (enabled) "เปิดตัวกรองโฆษณาเว็บแล้ว" else "ปิดตัวกรองโฆษณาเว็บแล้ว")
     }
@@ -435,7 +531,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         carBridge.syncWebPreferences(
             adBlockEnabled = settings.value.adBlockEnabled,
             autoFullscreenVideo = enabled,
-            blockPopups = settings.value.blockPopups
+            blockPopups = settings.value.blockPopups,
+            redirectShieldEnabled = settings.value.redirectShieldEnabled
         )
         notify(if (enabled) "เปิดเต็มจอวิดีโออัตโนมัติแล้ว" else "ปิดเต็มจอวิดีโออัตโนมัติแล้ว")
     }

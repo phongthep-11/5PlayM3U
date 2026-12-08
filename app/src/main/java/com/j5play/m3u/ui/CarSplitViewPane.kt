@@ -44,6 +44,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DesktopWindows
@@ -51,17 +53,17 @@ import androidx.compose.material.icons.rounded.EvStation
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.SwapVert
-import androidx.compose.material.icons.rounded.VolumeOff
-import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -110,6 +112,8 @@ import com.j5play.m3u.ui.theme.EvTextSecondary
 import com.j5play.m3u.web.WebAdBlocker
 import java.io.ByteArrayInputStream
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.delay
 
 private data class SecondaryQuickApp(
     val title: String,
@@ -122,6 +126,12 @@ private data class SecondaryQuickApp(
 private val secondaryQuickApps = listOf(
     SecondaryQuickApp("Google Maps", "https://www.google.com/maps", Color(0xFF34A853), Icons.Rounded.Map),
     SecondaryQuickApp("YouTube", "https://m.youtube.com", Color(0xFFFF0033), Icons.Rounded.PlayArrow),
+    SecondaryQuickApp("Viu", "https://www.viu.com", Color(0xFFFBBF24), Icons.Rounded.Movie),
+    SecondaryQuickApp("iQIYI", "https://www.iq.com", Color(0xFF00CC36), Icons.Rounded.Movie),
+    SecondaryQuickApp("WeTV", "https://wetv.vip", Color(0xFF38BDF8), Icons.Rounded.Movie),
+    SecondaryQuickApp("Bilibili", "https://www.bilibili.tv", Color(0xFFFB7299), Icons.Rounded.Movie),
+    SecondaryQuickApp("TrueID", "https://movie.trueid.net", Color(0xFFEF4444), Icons.Rounded.Movie),
+    SecondaryQuickApp("Plex", "https://app.plex.tv", Color(0xFFE5A00D), Icons.Rounded.Movie, desktop = true),
     SecondaryQuickApp("Google", "https://www.google.com", Color(0xFF4285F4), Icons.Rounded.Search),
     SecondaryQuickApp("Spotify", "https://open.spotify.com", Color(0xFF1DB954), Icons.Rounded.MusicNote, desktop = true),
     SecondaryQuickApp("YT Music", "https://music.youtube.com", Color(0xFFFF2E55), Icons.Rounded.MusicNote),
@@ -174,6 +184,7 @@ internal fun SecondarySplitPane(
     zoomPercent: Int,
     adBlockEnabled: Boolean,
     blockPopups: Boolean,
+    redirectShieldEnabled: Boolean,
     bookmarks: List<BookmarkItem>,
     channels: List<M3uChannel>,
     favoriteChannelIds: Set<String>,
@@ -251,6 +262,16 @@ internal fun SecondarySplitPane(
                 .fillMaxWidth()
                 .weight(1f)
         ) {
+            var secondaryBlockedUrl by remember { mutableStateOf<String?>(null) }
+            var secondaryAllowedHost by remember { mutableStateOf<String?>(null) }
+
+            LaunchedEffect(secondaryBlockedUrl) {
+                if (secondaryBlockedUrl != null) {
+                    delay(7_000L)
+                    secondaryBlockedUrl = null
+                }
+            }
+
             // Keep Secondary WebView mounted (View.GONE when hidden) so switching bottom tabs never reloads it
             SecondaryWebBrowser(
                 isVisible = secondaryMode == SecondaryPaneMode.WEB2,
@@ -260,11 +281,54 @@ internal fun SecondarySplitPane(
                 zoomPercent = zoomPercent,
                 adBlockEnabled = adBlockEnabled,
                 blockPopups = blockPopups,
+                redirectShieldEnabled = redirectShieldEnabled,
+                explicitlyAllowedHost = secondaryAllowedHost,
                 viewModel = viewModel,
                 onRequestLocationPermission = onRequestLocationPermission,
+                onBlockedRedirect = { blocked -> secondaryBlockedUrl = blocked },
                 onWebViewReady = onWebViewReady,
                 onWebStateChanged = onWebStateChanged
             )
+
+            if (secondaryMode == SecondaryPaneMode.WEB2 && secondaryBlockedUrl != null) {
+                val blocked = secondaryBlockedUrl.orEmpty()
+                val host = WebAdBlocker.extractHost(blocked) ?: blocked
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(10.dp),
+                    color = Color(0xF0152136),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.Security,
+                            contentDescription = null,
+                            tint = EvEmerald,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "บล็อกลิงก์เด้งออก: $host",
+                            modifier = Modifier.weight(1f, fill = false),
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        TextButton(onClick = {
+                            secondaryAllowedHost = host
+                            secondaryBlockedUrl = null
+                            onOpenUrlInSecondary(blocked, secondaryDesktopMode, null)
+                        }) {
+                            Text("เปิด", color = EvCyan, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
 
             if (secondaryMode == SecondaryPaneMode.WEB2 && !secondaryErrorMessage.isNullOrBlank()) {
                 Surface(
@@ -456,7 +520,7 @@ private fun SecondaryWebToolbar(
         }
         IconButton(onClick = onToggleMute, modifier = Modifier.size(32.dp)) {
             Icon(
-                imageVector = if (isMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
+                imageVector = if (isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
                 contentDescription = if (isMuted) "เปิดเสียงจอที่ 2" else "ปิดเสียงจอที่ 2",
                 tint = if (isMuted) EvRose else EvTextSecondary,
                 modifier = Modifier.size(17.dp)
@@ -536,8 +600,11 @@ private fun SecondaryWebBrowser(
     zoomPercent: Int,
     adBlockEnabled: Boolean,
     blockPopups: Boolean,
+    redirectShieldEnabled: Boolean,
+    explicitlyAllowedHost: String?,
     viewModel: MainViewModel,
     onRequestLocationPermission: ((Boolean) -> Unit) -> Unit,
+    onBlockedRedirect: (String) -> Unit,
     onWebViewReady: (WebView) -> Unit,
     onWebStateChanged: (url: String, title: String, canGoBack: Boolean, isLoading: Boolean, error: String?) -> Unit
 ) {
@@ -546,6 +613,8 @@ private fun SecondaryWebBrowser(
 
     val adBlockFlag = remember { AtomicBoolean(adBlockEnabled) }
     val blockPopupsFlag = remember { AtomicBoolean(blockPopups) }
+    val redirectShieldFlag = remember { AtomicBoolean(redirectShieldEnabled) }
+    val allowedHostRef = remember { AtomicReference<String?>(explicitlyAllowedHost) }
     val mutedFlag = remember { AtomicBoolean(isMuted) }
 
     LaunchedEffect(isMuted, webViewInstance) {
@@ -553,9 +622,11 @@ private fun SecondaryWebBrowser(
         webViewInstance?.evaluateJavascript(WebAdBlocker.applyPaneMuteJs(isMuted), null)
     }
 
-    LaunchedEffect(adBlockEnabled, blockPopups, zoomPercent, webViewInstance) {
+    LaunchedEffect(adBlockEnabled, blockPopups, redirectShieldEnabled, explicitlyAllowedHost, zoomPercent, webViewInstance) {
         adBlockFlag.set(adBlockEnabled)
         blockPopupsFlag.set(blockPopups)
+        redirectShieldFlag.set(redirectShieldEnabled)
+        allowedHostRef.set(explicitlyAllowedHost)
         webViewInstance?.settings?.apply {
             textZoom = zoomPercent.coerceIn(75, 200)
             javaScriptCanOpenWindowsAutomatically = !blockPopups
@@ -579,9 +650,18 @@ private fun SecondaryWebBrowser(
     LaunchedEffect(webViewInstance) {
         val wv = webViewInstance ?: return@LaunchedEffect
         viewModel.carBridge.commands.collect { cmd ->
-            if (cmd is CarCommand.ClearWebCache) {
-                wv.clearCache(true)
-                wv.clearHistory()
+            when (cmd) {
+                is CarCommand.ClearWebCache -> {
+                    wv.clearCache(true)
+                    wv.clearHistory()
+                }
+                CarCommand.PauseAllPlayback -> {
+                    wv.evaluateJavascript(
+                        "(function(){ document.querySelectorAll('video,audio').forEach(function(m){ try{ m.pause(); }catch(e){} }); })();",
+                        null
+                    )
+                }
+                else -> Unit
             }
         }
     }
@@ -653,8 +733,24 @@ private fun SecondaryWebBrowser(
                         view: WebView?,
                         request: WebResourceRequest?
                     ): Boolean {
-                        val scheme = request?.url?.scheme?.lowercase() ?: return false
-                        return scheme != "http" && scheme != "https"
+                        val req = request ?: return false
+                        val targetUrl = req.url?.toString() ?: return false
+                        val scheme = req.url?.scheme?.lowercase() ?: return false
+                        if (scheme != "http" && scheme != "https") return true
+                        if (req.isForMainFrame && WebAdBlocker.shouldBlockNavigationRedirect(
+                                currentPageUrl = view?.url,
+                                targetUrl = targetUrl,
+                                hasUserGesture = req.hasGesture(),
+                                isRedirect = req.isRedirect,
+                                shieldEnabled = redirectShieldFlag.get(),
+                                explicitlyAllowedHost = allowedHostRef.get()
+                            )
+                        ) {
+                            viewModel.carBridge.recordBlockedRedirect()
+                            view?.post { onBlockedRedirect(targetUrl) }
+                            return true
+                        }
+                        return false
                     }
 
                     override fun shouldInterceptRequest(
@@ -705,6 +801,10 @@ private fun SecondaryWebBrowser(
                         if (adBlockFlag.get()) {
                             view?.evaluateJavascript(WebAdBlocker.cosmeticAdCleanJs(), null)
                         }
+                        view?.evaluateJavascript(
+                            WebAdBlocker.installPopupAndOverlayShieldJs(blockPopupsFlag.get() || redirectShieldFlag.get()),
+                            null
+                        )
                         view?.evaluateJavascript(WebAdBlocker.applyPaneMuteJs(mutedFlag.get()), null)
                         onWebStateChanged(
                             finalUrl,

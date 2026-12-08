@@ -73,4 +73,21 @@ class CarUiScaleTest {
         }
         assertEquals(NightDimmerLevel.OFF, AppSettings().nightDimmerLevel)
     }
+
+    @Test
+    fun cinemaTimeFormatAndFitModesBehaveSafely() {
+        assertEquals("0:00", CinemaTimeFormat.formatTimestamp(0L))
+        assertEquals("0:00", CinemaTimeFormat.formatTimestamp(-15L))
+        assertEquals("42:15", CinemaTimeFormat.formatTimestamp(42L * 60L + 15L))
+        assertEquals("1:05:09", CinemaTimeFormat.formatTimestamp(3600L + 300L + 9L))
+
+        assertEquals(0f, CinemaTimeFormat.progressFraction(0L, 0L), 0.001f)
+        assertEquals(0.5f, CinemaTimeFormat.progressFraction(600L, 1200L), 0.001f)
+        assertEquals(1.0f, CinemaTimeFormat.progressFraction(9999L, 1200L), 0.001f)
+
+        assertEquals(WebCinemaFitMode.ZOOM, WebCinemaFitMode.FIT.next())
+        assertEquals(WebCinemaFitMode.FILL, WebCinemaFitMode.ZOOM.next())
+        assertEquals(WebCinemaFitMode.FIT, WebCinemaFitMode.FILL.next())
+        assertTrue(AppSettings().redirectShieldEnabled)
+    }
 }

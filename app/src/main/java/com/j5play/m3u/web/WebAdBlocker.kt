@@ -57,7 +57,26 @@ object WebAdBlocker {
         "unityads.unity3d.com",
         "applovin.com",
         "vungle.com",
-        "chartboost.com"
+        "chartboost.com",
+        "popunder.net",
+        "hilltopads.net",
+        "clickadu.com",
+        "admaven.com",
+        "pushame.com",
+        "juicyads.com",
+        "trafficstars.com",
+        "propellerclick.com",
+        "onclickalgo.com",
+        "monetag.com",
+        "a-ads.com",
+        "profitablegatecpm.com",
+        "highperformanceformat.com",
+        "realsrv.com",
+        "tsyndicate.com",
+        "histats.com",
+        "acscdn.com",
+        "dtscout.com",
+        "adskeeper.com"
     )
 
     private val blockedPathPatterns: List<String> = listOf(
@@ -72,7 +91,7 @@ object WebAdBlocker {
     )
 
     /**
-     * Never block core video streaming CDNs (YouTube, Netflix) or primary page documents.
+     * Never block core video streaming CDNs or legal movie portals.
      */
     private val protectedHosts: Set<String> = setOf(
         "googlevideo.com",
@@ -84,7 +103,54 @@ object WebAdBlocker {
         "nflxso.net",
         "nflxext.com",
         "nflximg.net",
-        "nflximg.com"
+        "nflximg.com",
+        "viu.com",
+        "iq.com",
+        "iqiyi.com",
+        "wetv.vip",
+        "bilibili.tv",
+        "bilivideo.com",
+        "trueid.net",
+        "plex.tv",
+        "plex.direct",
+        "akamaihd.net",
+        "cloudfront.net",
+        "fastly.net"
+    )
+
+    private val searchEngineDomains: Set<String> = setOf(
+        "google.com",
+        "google.co.th",
+        "bing.com",
+        "duckduckgo.com",
+        "yahoo.com"
+    )
+
+    private val trustedNavigationDestinations: Set<String> = setOf(
+        "google.com",
+        "google.co.th",
+        "youtube.com",
+        "youtu.be",
+        "facebook.com",
+        "apple.com",
+        "line.me",
+        "viu.com",
+        "iq.com",
+        "iqiyi.com",
+        "wetv.vip",
+        "bilibili.tv",
+        "trueid.net",
+        "plex.tv",
+        "spotify.com",
+        "twitch.tv",
+        "tiktok.com",
+        "thaipbs.or.th",
+        "ch3plus.com"
+    )
+
+    private val multiPartTlds: Set<String> = setOf(
+        "co.th", "or.th", "ac.th", "go.th", "in.th", "mi.th", "net.th",
+        "co.uk", "org.uk", "com.sg", "co.jp", "com.au", "co.kr", "com.tw", "com.hk"
     )
 
     /**
@@ -135,6 +201,75 @@ object WebAdBlocker {
             if (dot < 0 || dot == current.lastIndex) return false
             current = current.substring(dot + 1)
         }
+    }
+
+    /**
+     * Extracts the registrable domain (e.g. "m.youtube.com" -> "youtube.com",
+     * "www.thaipbs.or.th" -> "thaipbs.or.th") so same-site navigation stays smooth.
+     */
+    fun extractRegistrableDomain(host: String): String {
+        val clean = host.lowercase().trim().trimEnd('.')
+        val parts = clean.split('.').filter { it.isNotBlank() }
+        if (parts.size <= 2) return clean
+        val lastTwo = "${parts[parts.size - 2]}.${parts[parts.size - 1]}"
+        return if (lastTwo in multiPartTlds && parts.size >= 3) {
+            "${parts[parts.size - 3]}.$lastTwo"
+        } else {
+            lastTwo
+        }
+    }
+
+    fun extractHost(url: String?): String? {
+        if (url.isNullOrBlank()) return null
+        return try {
+            URI(url.trim()).host?.lowercase()?.trimEnd('.')
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Movie Redirect Shield: stops pop-under ad jumps and cross-domain redirects triggered when
+     * tapping Play on online movie sites, while allowing same-site navigation, search results,
+     * OAuth/SSO sign-ins, and any host explicitly approved by the user.
+     */
+    fun shouldBlockNavigationRedirect(
+        currentPageUrl: String?,
+        targetUrl: String?,
+        hasUserGesture: Boolean,
+        isRedirect: Boolean,
+        shieldEnabled: Boolean,
+        explicitlyAllowedHost: String? = null
+    ): Boolean {
+        if (!shieldEnabled || targetUrl.isNullOrBlank()) return false
+        val targetHost = extractHost(targetUrl) ?: return false
+
+        if (!explicitlyAllowedHost.isNullOrBlank() &&
+            extractRegistrableDomain(targetHost) == extractRegistrableDomain(explicitlyAllowedHost)
+        ) {
+            return false
+        }
+
+        // Known pop-under / ad redirect networks are always blocked.
+        if (matchesAnySuffix(targetHost, blockedDomains)) return true
+
+        val currentHost = extractHost(currentPageUrl) ?: return false
+        if (extractRegistrableDomain(currentHost) == extractRegistrableDomain(targetHost)) {
+            return false
+        }
+
+        // Leaving a search engine via a user tap is normal browsing.
+        if (hasUserGesture && !isRedirect && matchesAnySuffix(currentHost, searchEngineDomains)) {
+            return false
+        }
+
+        // Trusted SSO login & streaming destinations on explicit user tap.
+        if (hasUserGesture && !isRedirect && matchesAnySuffix(targetHost, trustedNavigationDestinations)) {
+            return false
+        }
+
+        // Block unexpected cross-domain jumps / server redirects / invisible play-overlay hijacks.
+        return true
     }
 
     /**
@@ -311,6 +446,228 @@ object WebAdBlocker {
           } catch(e) {}
         })();
     """.trimIndent()
+
+    /**
+     * Blocks JS window.open pop-unders and removes invisible click-jacking ad overlays
+     * frequently placed on top of online movie players.
+     */
+    fun installPopupAndOverlayShieldJs(blockPopups: Boolean): String = """
+        (function() {
+          try {
+            window.__j5BlockPopups = ${if (blockPopups) "true" else "false"};
+            if (!window.__j5PopupTrapInstalled) {
+              window.__j5PopupTrapInstalled = true;
+              var origOpen = window.open;
+              window.open = function() {
+                if (window.__j5BlockPopups) {
+                  return null;
+                }
+                return origOpen ? origOpen.apply(window, arguments) : null;
+              };
+            }
+            if (window.__j5BlockPopups) {
+              document.querySelectorAll('a[target="_blank"]').forEach(function(a) {
+                try {
+                  var st = window.getComputedStyle(a);
+                  var r = a.getBoundingClientRect();
+                  var isOverlay = (st.position === 'fixed' || st.position === 'absolute') &&
+                    r.width >= window.innerWidth * 0.65 &&
+                    r.height >= window.innerHeight * 0.45 &&
+                    (!a.textContent || a.textContent.trim().length === 0);
+                  if (isOverlay) {
+                    a.style.display = 'none';
+                    a.style.pointerEvents = 'none';
+                  }
+                } catch(e) {}
+              });
+            }
+          } catch(e) {}
+        })();
+    """.trimIndent()
+
+    private const val FIND_ACTIVE_VIDEO_JS = """
+        function __j5FindPrimaryVideo() {
+          var candidates = [];
+          function collect(doc) {
+            if (!doc) return;
+            try {
+              doc.querySelectorAll('video').forEach(function(v) { candidates.push(v); });
+              doc.querySelectorAll('iframe').forEach(function(f) {
+                try {
+                  if (f.contentDocument) collect(f.contentDocument);
+                } catch(e) {}
+              });
+            } catch(e) {}
+          }
+          collect(document);
+          if (candidates.length === 0) return null;
+          var best = candidates[0];
+          var bestScore = -1;
+          candidates.forEach(function(v) {
+            var r = v.getBoundingClientRect();
+            var area = Math.max(0, r.width * r.height);
+            var score = area + (v.paused ? 0 : 10000000) + (v.readyState >= 2 ? 500000 : 0);
+            if (score > bestScore) { bestScore = score; best = v; }
+          });
+          return best;
+        }
+    """
+
+    /**
+     * Seeks the primary HTML5 movie video forward or backward by `deltaSeconds`.
+     */
+    fun cinemaSeekJs(deltaSeconds: Int): String = """
+        (function() {
+          try {
+            $FIND_ACTIVE_VIDEO_JS
+            var v = __j5FindPrimaryVideo();
+            if (!v) return false;
+            var dur = isFinite(v.duration) && v.duration > 0 ? v.duration : 1e9;
+            var next = Math.max(0, Math.min(dur, (v.currentTime || 0) + ($deltaSeconds)));
+            v.currentTime = next;
+            return true;
+          } catch(e) { return false; }
+        })();
+    """.trimIndent()
+
+    /**
+     * Toggles Play / Pause on the primary HTML5 video element.
+     */
+    fun cinemaTogglePlayJs(): String = """
+        (function() {
+          try {
+            $FIND_ACTIVE_VIDEO_JS
+            var v = __j5FindPrimaryVideo();
+            if (!v) return 'none';
+            if (v.paused) { v.play(); return 'playing'; }
+            else { v.pause(); return 'paused'; }
+          } catch(e) { return 'none'; }
+        })();
+    """.trimIndent()
+
+    /**
+     * Sets HTML5 video playback speed (0.75x - 2.0x).
+     */
+    fun cinemaSetPlaybackRateJs(rate: Float): String {
+        val safeRate = rate.coerceIn(0.5f, 2.5f)
+        return """
+            (function() {
+              try {
+                $FIND_ACTIVE_VIDEO_JS
+                var v = __j5FindPrimaryVideo();
+                if (!v) return false;
+                v.playbackRate = $safeRate;
+                return true;
+              } catch(e) { return false; }
+            })();
+        """.trimIndent()
+    }
+
+    /**
+     * Changes HTML5 video object-fit (contain / cover / fill) to crop black cinema bars on EV displays.
+     */
+    fun cinemaSetFitModeJs(cssObjectFit: String): String {
+        val safeFit = when (cssObjectFit) {
+            "cover", "fill", "contain" -> cssObjectFit
+            else -> "contain"
+        }
+        return """
+            (function() {
+              try {
+                function applyFit(doc) {
+                  if (!doc) return;
+                  var st = doc.getElementById('j5-cinema-fit-style');
+                  if (!st) {
+                    st = doc.createElement('style');
+                    st.id = 'j5-cinema-fit-style';
+                    (doc.head || doc.documentElement).appendChild(st);
+                  }
+                  st.textContent = 'video, body.j5-immersive-video .j5-fs-target video { object-fit: $safeFit !important; }';
+                  doc.querySelectorAll('iframe').forEach(function(f) {
+                    try { if (f.contentDocument) applyFit(f.contentDocument); } catch(e) {}
+                  });
+                }
+                applyFit(document);
+                return true;
+              } catch(e) { return false; }
+            })();
+        """.trimIndent()
+    }
+
+    /**
+     * Reads current playback position and total duration (in seconds) of the active HTML5 video
+     * for 1-tap "Continue Watching" bookmarking.
+     */
+    fun capturePlaybackProgressJs(): String = """
+        (function() {
+          try {
+            $FIND_ACTIVE_VIDEO_JS
+            var v = __j5FindPrimaryVideo();
+            if (!v) return JSON.stringify({hasVideo: false, pos: 0, dur: 0});
+            var pos = isFinite(v.currentTime) ? Math.floor(v.currentTime) : 0;
+            var dur = isFinite(v.duration) && v.duration > 0 ? Math.floor(v.duration) : 0;
+            return JSON.stringify({hasVideo: true, pos: pos, dur: dur});
+          } catch(e) {
+            return JSON.stringify({hasVideo: false, pos: 0, dur: 0});
+          }
+        })();
+    """.trimIndent()
+
+    /**
+     * Parses the JSON string literal returned by `WebView.evaluateJavascript(capturePlaybackProgressJs())`
+     * into `(positionSeconds, durationSeconds)`.
+     */
+    fun parseCapturedProgress(rawJsResult: String?): Pair<Long, Long> {
+        if (rawJsResult.isNullOrBlank() || rawJsResult == "null") return 0L to 0L
+        return try {
+            val trimmed = rawJsResult.trim()
+            val unwrapped = if (trimmed.startsWith("\"") && trimmed.endsWith("\"")) {
+                org.json.JSONTokener(trimmed).nextValue() as? String ?: trimmed
+            } else {
+                trimmed
+            }
+            val obj = org.json.JSONObject(unwrapped)
+            val pos = obj.optLong("pos", 0L).coerceAtLeast(0L)
+            val dur = obj.optLong("dur", 0L).coerceAtLeast(0L)
+            pos to dur
+        } catch (_: Exception) {
+            0L to 0L
+        }
+    }
+
+    /**
+     * Automatically seeks the primary HTML5 video to `targetSeconds` once metadata loads
+     * when opening a saved Continue Watching movie/episode.
+     */
+    fun resumeVideoAtJs(targetSeconds: Long): String {
+        val safeSec = targetSeconds.coerceAtLeast(0L)
+        if (safeSec <= 0L) return "(function(){})();"
+        return """
+            (function() {
+              try {
+                $FIND_ACTIVE_VIDEO_JS
+                var target = $safeSec;
+                var done = false;
+                var tries = 0;
+                function trySeek() {
+                  if (done) return;
+                  tries++;
+                  var v = __j5FindPrimaryVideo();
+                  if (v && v.readyState >= 1) {
+                    var dur = isFinite(v.duration) && v.duration > 0 ? v.duration : 1e9;
+                    v.currentTime = Math.min(target, Math.max(0, dur - 2));
+                    done = true;
+                    return;
+                  }
+                  if (tries < 25) {
+                    setTimeout(trySeek, 600);
+                  }
+                }
+                trySeek();
+              } catch(e) {}
+            })();
+        """.trimIndent()
+    }
 
     /**
      * Installs an idempotent per-pane HTML5 audio/video mute controller that keeps newly spawned

@@ -48,15 +48,21 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.BookmarkAdded
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.EvStation
 import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.History
@@ -64,21 +70,23 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Splitscreen
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.VideoFile
-import androidx.compose.material.icons.rounded.VolumeOff
-import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -142,12 +150,16 @@ import com.j5play.m3u.data.AppSettings
 import com.j5play.m3u.data.BookmarkItem
 import com.j5play.m3u.data.CarDisplayMode
 import com.j5play.m3u.data.CarRuntimeState
+import com.j5play.m3u.data.CinemaTimeFormat
+import com.j5play.m3u.data.ContinueWatchingItem
 import com.j5play.m3u.data.LocalVideoItem
 import com.j5play.m3u.data.M3uChannel
 import com.j5play.m3u.data.NightDimmerLevel
 import com.j5play.m3u.data.SecondaryPaneMode
+import com.j5play.m3u.data.SleepTimerPreset
 import com.j5play.m3u.data.SplitLayoutMath
 import com.j5play.m3u.data.VideoAspectMode
+import com.j5play.m3u.data.WebCinemaFitMode
 import com.j5play.m3u.data.WebHistoryItem
 import com.j5play.m3u.player.CarCommand
 import com.j5play.m3u.player.StreamReconnectPolicy
@@ -156,6 +168,7 @@ import com.j5play.m3u.ui.theme.EvAmber
 import com.j5play.m3u.ui.theme.EvBgDeep
 import com.j5play.m3u.ui.theme.EvCyan
 import com.j5play.m3u.ui.theme.EvEmerald
+import com.j5play.m3u.ui.theme.EvIndigo
 import com.j5play.m3u.ui.theme.EvRose
 import com.j5play.m3u.ui.theme.EvSurface
 import com.j5play.m3u.ui.theme.EvSurfaceHigh
@@ -163,6 +176,8 @@ import com.j5play.m3u.ui.theme.EvTextSecondary
 import com.j5play.m3u.web.WebAdBlocker
 import java.io.ByteArrayInputStream
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -191,6 +206,55 @@ private val featuredServiceTiles = listOf(
         cardColor = Color(0xFF281317),
         badgeColor = Color(0xFFFF0033),
         icon = Icons.Rounded.PlayArrow
+    ),
+    StreamingServiceTile(
+        id = "svc-viu",
+        title = "Viu",
+        url = "https://www.viu.com",
+        cardColor = Color(0xFF2B220E),
+        badgeColor = Color(0xFFFBBF24),
+        icon = Icons.Rounded.Movie
+    ),
+    StreamingServiceTile(
+        id = "svc-iqiyi",
+        title = "iQIYI",
+        url = "https://www.iq.com",
+        cardColor = Color(0xFF0E2918),
+        badgeColor = Color(0xFF00CC36),
+        icon = Icons.Rounded.Movie
+    ),
+    StreamingServiceTile(
+        id = "svc-wetv",
+        title = "WeTV",
+        url = "https://wetv.vip",
+        cardColor = Color(0xFF102338),
+        badgeColor = Color(0xFF38BDF8),
+        icon = Icons.Rounded.Movie
+    ),
+    StreamingServiceTile(
+        id = "svc-bilibili",
+        title = "Bilibili",
+        url = "https://www.bilibili.tv",
+        cardColor = Color(0xFF2B1422),
+        badgeColor = Color(0xFFFB7299),
+        icon = Icons.Rounded.Movie
+    ),
+    StreamingServiceTile(
+        id = "svc-trueid",
+        title = "TrueID",
+        url = "https://movie.trueid.net",
+        cardColor = Color(0xFF2C1317),
+        badgeColor = Color(0xFFEF4444),
+        icon = Icons.Rounded.Movie
+    ),
+    StreamingServiceTile(
+        id = "svc-plex",
+        title = "Plex",
+        url = "https://app.plex.tv",
+        cardColor = Color(0xFF292110),
+        badgeColor = Color(0xFFE5A00D),
+        icon = Icons.Rounded.Movie,
+        desktopByDefault = true
     ),
     StreamingServiceTile(
         id = "svc-maps",
@@ -266,6 +330,7 @@ private data class PrimaryPaneProps(
     val settings: AppSettings,
     val bookmarks: List<BookmarkItem>,
     val webHistory: List<WebHistoryItem>,
+    val continueWatching: List<ContinueWatchingItem>,
     val channels: List<M3uChannel>,
     val favoriteChannelIds: Set<String>,
     val recentChannelIds: List<String>,
@@ -273,6 +338,8 @@ private data class PrimaryPaneProps(
     val immersiveFullscreen: Boolean,
     val primaryWebMuted: Boolean,
     val m3uMuted: Boolean,
+    val allowedRedirectHost: String?,
+    val blockedRedirectUrl: String?,
     val onToggleM3uMute: () -> Unit,
     val onSelectTab: (CarHubTab) -> Unit,
     val onWebViewReady: (WebView) -> Unit,
@@ -280,6 +347,11 @@ private data class PrimaryPaneProps(
     val onEnterFullscreen: () -> Unit,
     val onOpenEvChargers: () -> Unit,
     val onOpenAddBookmark: () -> Unit,
+    val onBlockedRedirect: (String) -> Unit,
+    val onAllowBlockedRedirect: (String) -> Unit,
+    val onDismissBlockedRedirect: () -> Unit,
+    val onResumeContinueWatching: (ContinueWatchingItem) -> Unit,
+    val onDeleteContinueWatching: (String) -> Unit,
     val onRequestLocationPermission: ((Boolean) -> Unit) -> Unit
 )
 
@@ -344,6 +416,8 @@ fun CarTheaterScreen(
     val settings by viewModel.settings.collectAsState()
     val bookmarks by viewModel.bookmarks.collectAsState()
     val webHistory by viewModel.webHistory.collectAsState()
+    val continueWatching by viewModel.continueWatching.collectAsState()
+    val sleepTimerRemainingSec by viewModel.sleepTimerRemainingSec.collectAsState()
     val channels by viewModel.channels.collectAsState()
     val favoriteChannelIds by viewModel.favoriteChannelIds.collectAsState()
     val recentChannelIds by viewModel.recentChannelIds.collectAsState()
@@ -351,10 +425,17 @@ fun CarTheaterScreen(
 
     var activeTab by remember(initialTab) { mutableStateOf(initialTab) }
     var immersiveFullscreen by remember { mutableStateOf(false) }
+    var showCinemaControls by remember { mutableStateOf(false) }
+    var webCinemaRate by remember { mutableFloatStateOf(1.0f) }
+    var webCinemaFit by remember { mutableStateOf(WebCinemaFitMode.FIT) }
+    var showSleepTimerDialog by remember { mutableStateOf(false) }
     var showSearchDialog by remember { mutableStateOf(false) }
     var showSecondarySearchDialog by remember { mutableStateOf(false) }
     var showAddBookmarkDialog by remember { mutableStateOf(false) }
     var showSafetyBanner by remember { mutableStateOf(true) }
+    var blockedRedirectUrl by remember { mutableStateOf<String?>(null) }
+    var allowedRedirectHost by remember { mutableStateOf<String?>(null) }
+    var carToastMessage by remember { mutableStateOf<String?>(null) }
 
     val splitEnabled = settings.splitScreenEnabled
     val secondaryMode = settings.secondaryPaneMode
@@ -416,6 +497,74 @@ fun CarTheaterScreen(
     LaunchedEffect(Unit) {
         delay(5_000L)
         showSafetyBanner = false
+    }
+
+    LaunchedEffect(blockedRedirectUrl) {
+        if (blockedRedirectUrl != null) {
+            delay(7_000L)
+            blockedRedirectUrl = null
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.messages.collect { msg ->
+            carToastMessage = msg
+        }
+    }
+
+    LaunchedEffect(carToastMessage) {
+        if (carToastMessage != null) {
+            delay(3_200L)
+            carToastMessage = null
+        }
+    }
+
+    val cycleWebCinemaSpeed: () -> Unit = {
+        val nextRate = when {
+            webCinemaRate < 1.0f -> 1.0f
+            webCinemaRate < 1.25f -> 1.25f
+            webCinemaRate < 1.5f -> 1.5f
+            webCinemaRate < 2.0f -> 2.0f
+            else -> 0.75f
+        }
+        webCinemaRate = nextRate
+        webViewRef?.evaluateJavascript(WebAdBlocker.cinemaSetPlaybackRateJs(nextRate), null)
+        carToastMessage = "ความเร็ววิดีโอ ${formatSpeedLabel(nextRate)}"
+    }
+
+    val cycleWebCinemaFit: () -> Unit = {
+        val nextFit = webCinemaFit.next()
+        webCinemaFit = nextFit
+        webViewRef?.evaluateJavascript(WebAdBlocker.cinemaSetFitModeJs(nextFit.cssObjectFit), null)
+        carToastMessage = "สัดส่วนภาพ: ${nextFit.label}"
+    }
+
+    val saveCurrentContinueWatching: () -> Unit = {
+        val wv = webViewRef
+        val urlSnapshot = wv?.url?.takeIf {
+            it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true)
+        } ?: carState.currentUrl
+        val titleSnapshot = wv?.title?.takeIf { it.isNotBlank() } ?: carState.currentTitle
+        if (wv != null) {
+            wv.evaluateJavascript(WebAdBlocker.capturePlaybackProgressJs()) { raw ->
+                val (pos, dur) = WebAdBlocker.parseCapturedProgress(raw)
+                viewModel.saveContinueWatching(
+                    title = titleSnapshot,
+                    url = urlSnapshot,
+                    desktopMode = carState.desktopMode,
+                    positionSeconds = pos,
+                    durationSeconds = dur
+                )
+            }
+        } else {
+            viewModel.saveContinueWatching(
+                title = titleSnapshot,
+                url = urlSnapshot,
+                desktopMode = carState.desktopMode,
+                positionSeconds = 0L,
+                durationSeconds = 0L
+            )
+        }
     }
 
     // Automatically switch to Browser or Video Library when an external command arrives
@@ -541,6 +690,17 @@ fun CarTheaterScreen(
         )
     }
 
+    if (showSleepTimerDialog) {
+        SleepTimerDialog(
+            remainingSeconds = sleepTimerRemainingSec,
+            onSelectMinutes = { minutes ->
+                viewModel.setSleepTimerMinutes(minutes)
+                showSleepTimerDialog = false
+            },
+            onDismiss = { showSleepTimerDialog = false }
+        )
+    }
+
     // Preserve both live WebViews and ExoPlayer seamlessly across Split View toggles and Top/Bottom swaps
     val primaryPaneSlot = remember(viewModel, onPickM3uFile, onPickLocalVideo) {
         movableContentOf<PrimaryPaneProps> { p ->
@@ -554,8 +714,11 @@ fun CarTheaterScreen(
                     adBlockEnabled = p.settings.adBlockEnabled,
                     autoFullscreenVideo = p.settings.autoFullscreenVideo,
                     blockPopups = p.settings.blockPopups,
+                    redirectShieldEnabled = p.settings.redirectShieldEnabled,
+                    explicitlyAllowedHost = p.allowedRedirectHost,
                     viewModel = viewModel,
                     onRequestLocationPermission = p.onRequestLocationPermission,
+                    onBlockedRedirect = p.onBlockedRedirect,
                     onWebViewReady = p.onWebViewReady,
                     onFullscreenExitHookChanged = p.onFullscreenExitHookChanged
                 )
@@ -564,6 +727,7 @@ fun CarTheaterScreen(
                     ServicesHubPanel(
                         bookmarks = p.bookmarks,
                         webHistory = p.webHistory,
+                        continueWatching = p.continueWatching,
                         channels = p.channels,
                         favoriteChannelIds = p.favoriteChannelIds,
                         recentChannelIds = p.recentChannelIds,
@@ -575,6 +739,11 @@ fun CarTheaterScreen(
                             viewModel.sendUrlToCar(url, desktop, title)
                             p.onSelectTab(CarHubTab.BROWSER)
                         },
+                        onResumeContinueWatching = { item ->
+                            p.onResumeContinueWatching(item)
+                            p.onSelectTab(CarHubTab.BROWSER)
+                        },
+                        onDeleteContinueWatching = p.onDeleteContinueWatching,
                         onResumeBrowser = {
                             if (p.carState.mode != CarDisplayMode.WEB) {
                                 viewModel.carBridge.switchToWeb()
@@ -618,7 +787,52 @@ fun CarTheaterScreen(
                     )
                 }
 
-                if (p.activeTab == CarHubTab.BROWSER && !p.carState.errorMessage.isNullOrBlank()) {
+                if (p.activeTab == CarHubTab.BROWSER && !p.blockedRedirectUrl.isNullOrBlank()) {
+                    val blockedUrl = p.blockedRedirectUrl
+                    val blockedHost = WebAdBlocker.extractHost(blockedUrl) ?: blockedUrl
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(14.dp),
+                        color = Color(0xF2152238),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.Security,
+                                contentDescription = null,
+                                tint = EvEmerald,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "กันเด้งออก: $blockedHost",
+                                modifier = Modifier.weight(1f, fill = false),
+                                color = Color.White,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            TextButton(onClick = { p.onAllowBlockedRedirect(blockedUrl) }) {
+                                Text("เปิดลิงก์นี้", color = EvCyan, fontWeight = FontWeight.Bold)
+                            }
+                            IconButton(
+                                onClick = p.onDismissBlockedRedirect,
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Close,
+                                    contentDescription = "ปิด",
+                                    tint = EvTextSecondary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+                } else if (p.activeTab == CarHubTab.BROWSER && !p.carState.errorMessage.isNullOrBlank()) {
                     Surface(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
@@ -664,6 +878,7 @@ fun CarTheaterScreen(
                 zoomPercent = p.carState.webZoomPercent,
                 adBlockEnabled = p.settings.adBlockEnabled,
                 blockPopups = p.settings.blockPopups,
+                redirectShieldEnabled = p.settings.redirectShieldEnabled,
                 bookmarks = p.bookmarks,
                 channels = p.channels,
                 favoriteChannelIds = p.favoriteChannelIds,
@@ -723,6 +938,7 @@ fun CarTheaterScreen(
         settings = settings,
         bookmarks = bookmarks,
         webHistory = webHistory,
+        continueWatching = continueWatching,
         channels = channels,
         favoriteChannelIds = favoriteChannelIds,
         recentChannelIds = recentChannelIds,
@@ -730,6 +946,8 @@ fun CarTheaterScreen(
         immersiveFullscreen = immersiveFullscreen,
         primaryWebMuted = primaryWebMuted,
         m3uMuted = m3uMuted,
+        allowedRedirectHost = allowedRedirectHost,
+        blockedRedirectUrl = blockedRedirectUrl,
         onToggleM3uMute = { m3uMuted = !m3uMuted },
         onSelectTab = { activeTab = it },
         onWebViewReady = { webViewRef = it },
@@ -737,6 +955,15 @@ fun CarTheaterScreen(
         onEnterFullscreen = { immersiveFullscreen = true },
         onOpenEvChargers = openEvChargersInSplitAction,
         onOpenAddBookmark = { showAddBookmarkDialog = true },
+        onBlockedRedirect = { blocked -> blockedRedirectUrl = blocked },
+        onAllowBlockedRedirect = { url ->
+            allowedRedirectHost = WebAdBlocker.extractHost(url)
+            blockedRedirectUrl = null
+            viewModel.carBridge.openUrl(url, carState.desktopMode)
+        },
+        onDismissBlockedRedirect = { blockedRedirectUrl = null },
+        onResumeContinueWatching = { item -> viewModel.resumeContinueWatching(item) },
+        onDeleteContinueWatching = { id -> viewModel.deleteContinueWatching(id) },
         onRequestLocationPermission = onRequestLocationPermission
     )
 
@@ -828,6 +1055,7 @@ fun CarTheaterScreen(
                         activeTab = activeTab,
                         splitScreenEnabled = splitEnabled,
                         nightDimmerLevel = nightDimmer,
+                        sleepTimerRemainingSec = sleepTimerRemainingSec,
                         onSelectTab = { tab ->
                             activeTab = tab
                             if (tab == CarHubTab.BROWSER && carState.mode != CarDisplayMode.WEB) {
@@ -840,6 +1068,7 @@ fun CarTheaterScreen(
                         onCycleNightDimmer = {
                             viewModel.cycleNightDimmerLevel()
                         },
+                        onOpenSleepTimer = { showSleepTimerDialog = true },
                         onOpenSearch = { showSearchDialog = true },
                         onToggleImmersive = { immersiveFullscreen = true },
                         onOpenSettings = onOpenSettingsUi
@@ -853,11 +1082,17 @@ fun CarTheaterScreen(
                             isMuted = primaryWebMuted,
                             canGoBack = carState.canGoBack,
                             splitScreenEnabled = splitEnabled,
+                            cinemaControlsVisible = showCinemaControls,
+                            redirectShieldEnabled = settings.redirectShieldEnabled,
                             onBack = { viewModel.carBridge.webBack() },
                             onForward = { viewModel.carBridge.webForward() },
                             onReload = { viewModel.carBridge.webReload() },
                             onHome = { viewModel.carBridge.webHome() },
                             onToggleMute = { primaryWebMuted = !primaryWebMuted },
+                            onToggleCinemaControls = { showCinemaControls = !showCinemaControls },
+                            onToggleRedirectShield = {
+                                viewModel.updateRedirectShieldEnabled(!settings.redirectShieldEnabled)
+                            },
                             onToggleDesktop = {
                                 viewModel.carBridge.openUrl(carState.currentUrl, !carState.desktopMode)
                             },
@@ -874,6 +1109,29 @@ fun CarTheaterScreen(
                             },
                             onTapAddressBar = { showSearchDialog = true }
                         )
+
+                        if (showCinemaControls) {
+                            WebCinemaControlsBar(
+                                playbackRate = webCinemaRate,
+                                fitMode = webCinemaFit,
+                                onSeekBackward = {
+                                    webViewRef?.evaluateJavascript(WebAdBlocker.cinemaSeekJs(-10), null)
+                                },
+                                onTogglePlayPause = {
+                                    webViewRef?.evaluateJavascript(WebAdBlocker.cinemaTogglePlayJs(), null)
+                                },
+                                onSeekForward = {
+                                    webViewRef?.evaluateJavascript(WebAdBlocker.cinemaSeekJs(+10), null)
+                                },
+                                onCycleSpeed = cycleWebCinemaSpeed,
+                                onCycleFit = cycleWebCinemaFit,
+                                onSaveContinueWatching = saveCurrentContinueWatching,
+                                onForceFullscreen = {
+                                    viewModel.carBridge.toggleWebFullscreen()
+                                    immersiveFullscreen = true
+                                }
+                            )
+                        }
                     }
 
                     if (carState.isLoading) {
@@ -985,7 +1243,7 @@ fun CarTheaterScreen(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(10.dp)
-                        .alpha(0.72f),
+                        .alpha(0.78f),
                     color = EvBgDeep,
                     shape = RoundedCornerShape(20.dp)
                 ) {
@@ -1008,6 +1266,28 @@ fun CarTheaterScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
+                            IconButton(
+                                onClick = { showCinemaControls = !showCinemaControls },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Movie,
+                                    contentDescription = "แถบควบคุมหนัง",
+                                    tint = if (showCinemaControls) EvCyan else Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        if (sleepTimerRemainingSec > 0L) {
+                            Text(
+                                text = CinemaTimeFormat.formatTimestamp(sleepTimerRemainingSec),
+                                modifier = Modifier
+                                    .clickable { showSleepTimerDialog = true }
+                                    .padding(horizontal = 6.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = EvAmber,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                         IconButton(
                             onClick = { viewModel.cycleNightDimmerLevel() },
@@ -1041,6 +1321,57 @@ fun CarTheaterScreen(
                             )
                         }
                     }
+                }
+
+                if (activeTab == CarHubTab.BROWSER && showCinemaControls) {
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(horizontal = 14.dp, vertical = 14.dp),
+                        color = Color(0xE80D1524),
+                        shape = RoundedCornerShape(18.dp)
+                    ) {
+                        WebCinemaControlsBar(
+                            playbackRate = webCinemaRate,
+                            fitMode = webCinemaFit,
+                            onSeekBackward = {
+                                webViewRef?.evaluateJavascript(WebAdBlocker.cinemaSeekJs(-10), null)
+                            },
+                            onTogglePlayPause = {
+                                webViewRef?.evaluateJavascript(WebAdBlocker.cinemaTogglePlayJs(), null)
+                            },
+                            onSeekForward = {
+                                webViewRef?.evaluateJavascript(WebAdBlocker.cinemaSeekJs(+10), null)
+                            },
+                            onCycleSpeed = cycleWebCinemaSpeed,
+                            onCycleFit = cycleWebCinemaFit,
+                            onSaveContinueWatching = saveCurrentContinueWatching,
+                            onForceFullscreen = {
+                                exitHtml5FullscreenCallback?.invoke()
+                                viewModel.carBridge.toggleWebFullscreen()
+                            }
+                        )
+                    }
+                }
+            }
+
+            // Brief non-intrusive feedback toast inside Car Browser (e.g. saved Continue Watching / Sleep Timer)
+            carToastMessage?.let { toast ->
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 56.dp, start = 16.dp, end = 16.dp),
+                    color = Color(0xEB15243A),
+                    shape = RoundedCornerShape(20.dp)
+                ) {
+                    Text(
+                        text = toast,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
 
@@ -1152,9 +1483,11 @@ private fun CarSegmentedHeaderBar(
     activeTab: CarHubTab,
     splitScreenEnabled: Boolean,
     nightDimmerLevel: NightDimmerLevel,
+    sleepTimerRemainingSec: Long,
     onSelectTab: (CarHubTab) -> Unit,
     onToggleSplitScreen: () -> Unit,
     onCycleNightDimmer: () -> Unit,
+    onOpenSleepTimer: () -> Unit,
     onOpenSearch: () -> Unit,
     onToggleImmersive: () -> Unit,
     onOpenSettings: () -> Unit
@@ -1265,6 +1598,37 @@ private fun CarSegmentedHeaderBar(
                         }
                     }
                 }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(
+                            if (sleepTimerRemainingSec > 0L) EvIndigo.copy(alpha = 0.30f)
+                            else Color.Transparent
+                        )
+                        .clickable(onClick = onOpenSleepTimer)
+                        .padding(horizontal = 7.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.Bedtime,
+                            contentDescription = "ตั้งเวลาหยุดเล่น",
+                            tint = if (sleepTimerRemainingSec > 0L) EvCyan else EvTextSecondary,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        if (sleepTimerRemainingSec > 0L) {
+                            Text(
+                                text = CinemaTimeFormat.formatTimestamp(sleepTimerRemainingSec),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = EvCyan,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
                 IconButton(onClick = onOpenSearch, modifier = Modifier.size(36.dp)) {
                     Icon(
                         Icons.Rounded.Search,
@@ -1302,11 +1666,15 @@ private fun BrowserCompactToolbar(
     isMuted: Boolean,
     canGoBack: Boolean,
     splitScreenEnabled: Boolean,
+    cinemaControlsVisible: Boolean,
+    redirectShieldEnabled: Boolean,
     onBack: () -> Unit,
     onForward: () -> Unit,
     onReload: () -> Unit,
     onHome: () -> Unit,
     onToggleMute: () -> Unit,
+    onToggleCinemaControls: () -> Unit,
+    onToggleRedirectShield: () -> Unit,
     onToggleDesktop: () -> Unit,
     onSendToSecondaryOrEv: () -> Unit,
     onTapAddressBar: () -> Unit
@@ -1333,7 +1701,7 @@ private fun BrowserCompactToolbar(
         }
         IconButton(onClick = onToggleMute, modifier = Modifier.size(34.dp)) {
             Icon(
-                imageVector = if (isMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
+                imageVector = if (isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
                 contentDescription = if (isMuted) "เปิดเสียงจอบน" else "ปิดเสียงจอบน",
                 tint = if (isMuted) EvRose else EvTextSecondary,
                 modifier = Modifier.size(18.dp)
@@ -1368,6 +1736,22 @@ private fun BrowserCompactToolbar(
             }
         }
 
+        IconButton(onClick = onToggleCinemaControls, modifier = Modifier.size(34.dp)) {
+            Icon(
+                imageVector = Icons.Rounded.Movie,
+                contentDescription = "แถบควบคุมหนัง (±10 วิ / ความเร็ว / ตัดขอบดำ / ดูค้าง)",
+                tint = if (cinemaControlsVisible) EvCyan else EvTextSecondary,
+                modifier = Modifier.size(19.dp)
+            )
+        }
+        IconButton(onClick = onToggleRedirectShield, modifier = Modifier.size(34.dp)) {
+            Icon(
+                imageVector = Icons.Rounded.Security,
+                contentDescription = if (redirectShieldEnabled) "ปิดเกราะกันเด้งออก" else "เปิดเกราะกันเด้งออก",
+                tint = if (redirectShieldEnabled) EvEmerald else EvTextSecondary,
+                modifier = Modifier.size(18.dp)
+            )
+        }
         IconButton(onClick = onSendToSecondaryOrEv, modifier = Modifier.size(34.dp)) {
             Icon(
                 imageVector = if (splitScreenEnabled) Icons.Rounded.ArrowDownward else Icons.Rounded.EvStation,
@@ -1388,9 +1772,171 @@ private fun BrowserCompactToolbar(
 }
 
 @Composable
+private fun WebCinemaControlsBar(
+    playbackRate: Float,
+    fitMode: WebCinemaFitMode,
+    onSeekBackward: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onSeekForward: () -> Unit,
+    onCycleSpeed: () -> Unit,
+    onCycleFit: () -> Unit,
+    onSaveContinueWatching: () -> Unit,
+    onForceFullscreen: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color(0xFF0C1422))
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        CinemaPillButton(
+            icon = Icons.Rounded.Replay10,
+            label = "-10 วิ",
+            tint = Color.White,
+            onClick = onSeekBackward
+        )
+        CinemaPillButton(
+            icon = Icons.Rounded.PlayArrow,
+            label = "เล่น/หยุด",
+            tint = EvCyan,
+            onClick = onTogglePlayPause
+        )
+        CinemaPillButton(
+            icon = Icons.Rounded.Forward10,
+            label = "+10 วิ",
+            tint = Color.White,
+            onClick = onSeekForward
+        )
+        CinemaPillButton(
+            icon = Icons.Rounded.Speed,
+            label = formatSpeedLabel(playbackRate),
+            tint = if (playbackRate != 1.0f) EvAmber else Color.White,
+            onClick = onCycleSpeed
+        )
+        CinemaPillButton(
+            icon = Icons.Rounded.AspectRatio,
+            label = fitMode.label,
+            tint = if (fitMode != WebCinemaFitMode.FIT) EvEmerald else Color.White,
+            onClick = onCycleFit
+        )
+        CinemaPillButton(
+            icon = Icons.Rounded.BookmarkAdded,
+            label = "บันทึกดูค้าง",
+            tint = EvAmber,
+            onClick = onSaveContinueWatching
+        )
+        CinemaPillButton(
+            icon = Icons.Rounded.Fullscreen,
+            label = "เต็มจอหนัง",
+            tint = EvCyan,
+            onClick = onForceFullscreen
+        )
+    }
+}
+
+@Composable
+private fun CinemaPillButton(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick),
+        color = Color(0xFF172336),
+        shape = RoundedCornerShape(14.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = tint,
+                modifier = Modifier.size(17.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = tint,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun SleepTimerDialog(
+    remainingSeconds: Long,
+    onSelectMinutes: (Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(22.dp),
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Rounded.Bedtime, contentDescription = null, tint = EvCyan)
+                Text("ตั้งเวลาหยุดเล่น (Sleep Timer)")
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = if (remainingSeconds > 0L) {
+                        "กำลังนับถอยหลัง: เหลืออีก ${CinemaTimeFormat.formatTimestamp(remainingSeconds)} จะหยุดเล่นวิดีโอทั้งหมดอัตโนมัติ"
+                    } else {
+                        "เมื่อครบเวลา แอปจะหยุดเล่นวิดีโอทั้ง YouTube / เว็บหนัง และทีวี M3U ให้อัตโนมัติ เหมาะสำหรับพักผ่อนในรถ"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = EvTextSecondary
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    SleepTimerPreset.entries.forEach { preset ->
+                        val isOffSelected = preset == SleepTimerPreset.OFF && remainingSeconds == 0L
+                        FilterChip(
+                            selected = isOffSelected,
+                            onClick = { onSelectMinutes(preset.minutes) },
+                            label = { Text(preset.label) }
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("ปิดหน้าต่าง")
+            }
+        }
+    )
+}
+
+private fun formatSpeedLabel(rate: Float): String {
+    return if (rate == 1.0f || rate == 2.0f) {
+        "${rate.toInt()}x"
+    } else {
+        "${rate}x"
+    }
+}
+
+@Composable
 private fun ServicesHubPanel(
     bookmarks: List<BookmarkItem>,
     webHistory: List<WebHistoryItem>,
+    continueWatching: List<ContinueWatchingItem>,
     channels: List<M3uChannel>,
     favoriteChannelIds: Set<String>,
     recentChannelIds: List<String>,
@@ -1399,6 +1945,8 @@ private fun ServicesHubPanel(
     localVideoCount: Int,
     defaultDesktopMode: Boolean,
     onOpenServiceUrl: (url: String, title: String, desktop: Boolean) -> Unit,
+    onResumeContinueWatching: (ContinueWatchingItem) -> Unit,
+    onDeleteContinueWatching: (String) -> Unit,
     onResumeBrowser: () -> Unit,
     onOpenVideoLibrary: () -> Unit,
     onOpenEvChargers: () -> Unit,
@@ -1428,6 +1976,107 @@ private fun ServicesHubPanel(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        if (continueWatching.isNotEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(
+                            Icons.Rounded.Movie,
+                            contentDescription = null,
+                            tint = EvAmber,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "ดูต่อจากที่ค้างไว้ (Continue Watching)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        continueWatching.take(10).forEach { cw ->
+                            val progress = CinemaTimeFormat.progressFraction(cw.positionSeconds, cw.durationSeconds)
+                            Box(
+                                modifier = Modifier
+                                    .width(220.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(Color(0xFF131D30))
+                                    .border(1.dp, EvAmber.copy(alpha = 0.28f), RoundedCornerShape(16.dp))
+                                    .clickable { onResumeContinueWatching(cw) }
+                                    .padding(12.dp)
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = cw.title,
+                                            modifier = Modifier.weight(1f),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        IconButton(
+                                            onClick = { onDeleteContinueWatching(cw.id) },
+                                            modifier = Modifier.size(24.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.Close,
+                                                contentDescription = "ลบ",
+                                                tint = EvTextSecondary,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                        }
+                                    }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.PlayArrow,
+                                            contentDescription = null,
+                                            tint = EvCyan,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Text(
+                                            text = if (cw.positionSeconds > 0L) {
+                                                "ค้างที่ ${CinemaTimeFormat.formatTimestamp(cw.positionSeconds)}" +
+                                                    if (cw.durationSeconds > 0L) " / ${CinemaTimeFormat.formatTimestamp(cw.durationSeconds)}" else ""
+                                            } else {
+                                                "แตะเพื่อเปิดดูต่อ"
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = EvCyan,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    if (progress > 0f) {
+                                        LinearProgressIndicator(
+                                            progress = { progress },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(3.dp)
+                                                .clip(RoundedCornerShape(50)),
+                                            color = EvAmber,
+                                            trackColor = Color.White.copy(alpha = 0.12f)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         items(featuredServiceTiles, key = { it.id }) { tile ->
             Box(
                 modifier = Modifier
@@ -1893,7 +2542,7 @@ private fun VideoLibraryPanel(
                             }
                             IconButton(onClick = onToggleMute, modifier = Modifier.size(34.dp)) {
                                 Icon(
-                                    imageVector = if (isMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
+                                    imageVector = if (isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
                                     contentDescription = if (isMuted) "เปิดเสียง M3U" else "ปิดเสียง M3U",
                                     tint = if (isMuted) EvRose else EvTextSecondary
                                 )
@@ -2254,8 +2903,11 @@ private fun TheaterWebBrowser(
     adBlockEnabled: Boolean,
     autoFullscreenVideo: Boolean,
     blockPopups: Boolean,
+    redirectShieldEnabled: Boolean,
+    explicitlyAllowedHost: String?,
     viewModel: MainViewModel,
     onRequestLocationPermission: ((Boolean) -> Unit) -> Unit,
+    onBlockedRedirect: (String) -> Unit,
     onWebViewReady: (WebView) -> Unit,
     onFullscreenExitHookChanged: ((() -> Unit)?) -> Unit
 ) {
@@ -2269,6 +2921,9 @@ private fun TheaterWebBrowser(
     val adBlockFlag = remember { AtomicBoolean(adBlockEnabled) }
     val autoFsFlag = remember { AtomicBoolean(autoFullscreenVideo) }
     val blockPopupsFlag = remember { AtomicBoolean(blockPopups) }
+    val redirectShieldFlag = remember { AtomicBoolean(redirectShieldEnabled) }
+    val allowedHostRef = remember { AtomicReference<String?>(explicitlyAllowedHost) }
+    val pendingResumeSec = remember { AtomicLong(0L) }
     val mutedFlag = remember { AtomicBoolean(isMuted) }
 
     LaunchedEffect(isMuted, webViewInstance) {
@@ -2276,10 +2931,12 @@ private fun TheaterWebBrowser(
         webViewInstance?.evaluateJavascript(WebAdBlocker.applyPaneMuteJs(isMuted), null)
     }
 
-    LaunchedEffect(adBlockEnabled, autoFullscreenVideo, blockPopups) {
+    LaunchedEffect(adBlockEnabled, autoFullscreenVideo, blockPopups, redirectShieldEnabled, explicitlyAllowedHost) {
         adBlockFlag.set(adBlockEnabled)
         autoFsFlag.set(autoFullscreenVideo)
         blockPopupsFlag.set(blockPopups)
+        redirectShieldFlag.set(redirectShieldEnabled)
+        allowedHostRef.set(explicitlyAllowedHost)
     }
 
     // Pause WebView cleanly when Android Auto closes/stops the activity (e.g. shifting out of Park)
@@ -2313,8 +2970,15 @@ private fun TheaterWebBrowser(
             when (cmd) {
                 is CarCommand.OpenUrl -> {
                     wv.onResume()
+                    pendingResumeSec.set(cmd.resumePositionSeconds.coerceAtLeast(0L))
                     wv.settings.userAgentString = if (cmd.desktopMode) DESKTOP_UA else MOBILE_UA
                     wv.loadUrl(cmd.url)
+                }
+                CarCommand.PauseAllPlayback -> {
+                    wv.evaluateJavascript(
+                        "(function(){ document.querySelectorAll('video,audio').forEach(function(m){ try{ m.pause(); }catch(e){} }); })();",
+                        null
+                    )
                 }
                 CarCommand.ResumeWeb -> {
                     wv.onResume()
@@ -2381,10 +3045,12 @@ private fun TheaterWebBrowser(
                     adBlockFlag.set(cmd.adBlockEnabled)
                     autoFsFlag.set(cmd.autoFullscreenVideo)
                     blockPopupsFlag.set(cmd.blockPopups)
+                    redirectShieldFlag.set(cmd.redirectShieldEnabled)
                     wv.settings.javaScriptCanOpenWindowsAutomatically = !cmd.blockPopups
                     wv.settings.setSupportMultipleWindows(!cmd.blockPopups)
                     wv.evaluateJavascript(
-                        "window.__j5AutoFsEnabled = ${if (cmd.autoFullscreenVideo) "true" else "false"};",
+                        "window.__j5AutoFsEnabled = ${if (cmd.autoFullscreenVideo) "true" else "false"};" +
+                            "window.__j5BlockPopups = ${if (cmd.blockPopups || cmd.redirectShieldEnabled) "true" else "false"};",
                         null
                     )
                 }
@@ -2455,8 +3121,24 @@ private fun TheaterWebBrowser(
                         view: WebView?,
                         request: WebResourceRequest?
                     ): Boolean {
-                        val scheme = request?.url?.scheme?.lowercase() ?: return false
-                        return scheme != "http" && scheme != "https"
+                        val req = request ?: return false
+                        val targetUrl = req.url?.toString() ?: return false
+                        val scheme = req.url?.scheme?.lowercase() ?: return false
+                        if (scheme != "http" && scheme != "https") return true
+                        if (req.isForMainFrame && WebAdBlocker.shouldBlockNavigationRedirect(
+                                currentPageUrl = view?.url,
+                                targetUrl = targetUrl,
+                                hasUserGesture = req.hasGesture(),
+                                isRedirect = req.isRedirect,
+                                shieldEnabled = redirectShieldFlag.get(),
+                                explicitlyAllowedHost = allowedHostRef.get()
+                            )
+                        ) {
+                            carBridge.recordBlockedRedirect()
+                            view?.post { onBlockedRedirect(targetUrl) }
+                            return true
+                        }
+                        return false
                     }
 
                     override fun shouldInterceptRequest(
@@ -2513,7 +3195,17 @@ private fun TheaterWebBrowser(
                         if (adBlockFlag.get()) {
                             view?.evaluateJavascript(WebAdBlocker.cosmeticAdCleanJs(), null)
                         }
+                        view?.evaluateJavascript(
+                            WebAdBlocker.installPopupAndOverlayShieldJs(blockPopupsFlag.get() || redirectShieldFlag.get()),
+                            null
+                        )
                         view?.evaluateJavascript(WebAdBlocker.applyPaneMuteJs(mutedFlag.get()), null)
+                        val resumeAt = pendingResumeSec.getAndSet(0L)
+                            .takeIf { it > 0L }
+                            ?: carBridge.consumePendingResumeSeconds(finalUrl)
+                        if (resumeAt > 0L) {
+                            view?.evaluateJavascript(WebAdBlocker.resumeVideoAtJs(resumeAt), null)
+                        }
                         viewModel.recordCarWebHistory(
                             title = title,
                             url = finalUrl,
@@ -2814,6 +3506,10 @@ private fun TheaterM3uPlayer(
 
     LaunchedEffect(exoPlayer) {
         carBridge.commands.collect { cmd ->
+            if (cmd is CarCommand.PauseAllPlayback) {
+                exoPlayer.pause()
+                return@collect
+            }
             if (carBridge.state.value.mode != CarDisplayMode.M3U_PLAYER) return@collect
             when (cmd) {
                 CarCommand.TogglePlayPause -> {

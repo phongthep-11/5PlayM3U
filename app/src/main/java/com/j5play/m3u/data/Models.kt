@@ -91,6 +91,61 @@ enum class NightDimmerLevel(
     }
 }
 
+enum class WebCinemaFitMode(
+    val label: String,
+    val cssObjectFit: String
+) {
+    FIT("พอดีจอ", "contain"),
+    ZOOM("ตัดขอบดำ", "cover"),
+    FILL("ยืดเต็ม", "fill");
+
+    fun next(): WebCinemaFitMode = when (this) {
+        FIT -> ZOOM
+        ZOOM -> FILL
+        FILL -> FIT
+    }
+}
+
+enum class SleepTimerPreset(
+    val minutes: Int,
+    val label: String
+) {
+    OFF(0, "ปิด"),
+    MIN_15(15, "15 นาที"),
+    MIN_30(30, "30 นาที"),
+    MIN_45(45, "45 นาที"),
+    MIN_60(60, "60 นาที")
+}
+
+object CinemaTimeFormat {
+    fun formatTimestamp(totalSeconds: Long): String {
+        val safe = totalSeconds.coerceAtLeast(0L)
+        val hours = safe / 3600L
+        val minutes = (safe % 3600L) / 60L
+        val seconds = safe % 60L
+        return if (hours > 0L) {
+            "%d:%02d:%02d".format(hours, minutes, seconds)
+        } else {
+            "%d:%02d".format(minutes, seconds)
+        }
+    }
+
+    fun progressFraction(positionSeconds: Long, durationSeconds: Long): Float {
+        if (durationSeconds <= 0L || positionSeconds <= 0L) return 0f
+        return (positionSeconds.toFloat() / durationSeconds.toFloat()).coerceIn(0f, 1f)
+    }
+}
+
+data class ContinueWatchingItem(
+    val id: String = UUID.randomUUID().toString(),
+    val title: String,
+    val url: String,
+    val desktopMode: Boolean = false,
+    val positionSeconds: Long = 0L,
+    val durationSeconds: Long = 0L,
+    val updatedAtMillis: Long = System.currentTimeMillis()
+)
+
 data class LocalVideoItem(
     val id: String = UUID.randomUUID().toString(),
     val title: String,
@@ -141,6 +196,7 @@ data class AppSettings(
     val carUiScale: CarUiScale = CarUiScale.STANDARD,
     val defaultDesktopMode: Boolean = false,
     val blockPopups: Boolean = true,
+    val redirectShieldEnabled: Boolean = true,
     val adBlockEnabled: Boolean = true,
     val autoFullscreenVideo: Boolean = true,
     val autoReconnectStreams: Boolean = true,
@@ -168,8 +224,11 @@ data class CarRuntimeState(
     val isPlaying: Boolean = false,
     val isWebFullscreen: Boolean = false,
     val blockedAdsCount: Int = 0,
+    val blockedRedirectsCount: Int = 0,
     val aspectMode: VideoAspectMode = VideoAspectMode.FIT,
     val webZoomPercent: Int = 120,
     val canGoBack: Boolean = false,
+    val pendingResumeUrl: String? = null,
+    val pendingResumeSeconds: Long = 0L,
     val errorMessage: String? = null
 )

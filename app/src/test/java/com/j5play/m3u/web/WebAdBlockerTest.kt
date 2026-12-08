@@ -77,4 +77,94 @@ class WebAdBlockerTest {
         val unmuteJs = WebAdBlocker.applyPaneMuteJs(muted = false)
         assertTrue(unmuteJs.contains("window.__j5PaneMuted = false"))
     }
+
+    @Test
+    fun extractsRegistrableDomainsIncludingMultiPartThaiTlds() {
+        assertEquals("youtube.com", WebAdBlocker.extractRegistrableDomain("m.youtube.com"))
+        assertEquals("thaipbs.or.th", WebAdBlocker.extractRegistrableDomain("www.thaipbs.or.th"))
+        assertEquals("google.co.th", WebAdBlocker.extractRegistrableDomain("maps.google.co.th"))
+        assertEquals("viu.com", WebAdBlocker.extractRegistrableDomain("www.viu.com"))
+    }
+
+    @Test
+    fun redirectShieldBlocksPopUndersWhileAllowingSameSiteSearchAndApprovedHosts() {
+        // Same-site movie episode navigation is allowed
+        assertFalse(
+            WebAdBlocker.shouldBlockNavigationRedirect(
+                currentPageUrl = "https://www.mymoviesite.example/movie-1",
+                targetUrl = "https://cdn.mymoviesite.example/movie-1/ep-2",
+                hasUserGesture = true,
+                isRedirect = false,
+                shieldEnabled = true
+            )
+        )
+        // Cross-domain ad/pop-under hijack on Play tap is blocked
+        assertTrue(
+            WebAdBlocker.shouldBlockNavigationRedirect(
+                currentPageUrl = "https://www.mymoviesite.example/movie-1",
+                targetUrl = "https://trk.popads.net/click?id=999",
+                hasUserGesture = true,
+                isRedirect = false,
+                shieldEnabled = true
+            )
+        )
+        // Cross-domain script redirect while watching is blocked
+        assertTrue(
+            WebAdBlocker.shouldBlockNavigationRedirect(
+                currentPageUrl = "https://www.mymoviesite.example/movie-1",
+                targetUrl = "https://random-promo-site.xyz/offer",
+                hasUserGesture = false,
+                isRedirect = false,
+                shieldEnabled = true
+            )
+        )
+        // Clicking a Google search result to open a movie site is allowed
+        assertFalse(
+            WebAdBlocker.shouldBlockNavigationRedirect(
+                currentPageUrl = "https://www.google.com/search?q=movies",
+                targetUrl = "https://www.mymoviesite.example/watch",
+                hasUserGesture = true,
+                isRedirect = false,
+                shieldEnabled = true
+            )
+        )
+        // Explicitly user-approved host bypasses block
+        assertFalse(
+            WebAdBlocker.shouldBlockNavigationRedirect(
+                currentPageUrl = "https://www.mymoviesite.example/movie-1",
+                targetUrl = "https://partner-player.example/embed/123",
+                hasUserGesture = true,
+                isRedirect = false,
+                shieldEnabled = true,
+                explicitlyAllowedHost = "partner-player.example"
+            )
+        )
+        // Disabled shield allows navigation
+        assertFalse(
+            WebAdBlocker.shouldBlockNavigationRedirect(
+                currentPageUrl = "https://www.mymoviesite.example/movie-1",
+                targetUrl = "https://random-promo-site.xyz/offer",
+                hasUserGesture = false,
+                isRedirect = true,
+                shieldEnabled = false
+            )
+        )
+    }
+
+    @Test
+    fun parsesCapturedHtml5ProgressAndGeneratesCinemaJs() {
+        val (pos, dur) = WebAdBlocker.parseCapturedProgress("\"{\\\"hasVideo\\\":true,\\\"pos\\\":2535,\\\"dur\\\":7200}\"")
+        assertEquals(2535L, pos)
+        assertEquals(7200L, dur)
+
+        val (zeroPos, zeroDur) = WebAdBlocker.parseCapturedProgress("null")
+        assertEquals(0L, zeroPos)
+        assertEquals(0L, zeroDur)
+
+        assertTrue(WebAdBlocker.cinemaSeekJs(-10).contains("-10"))
+        assertTrue(WebAdBlocker.cinemaSetPlaybackRateJs(1.5f).contains("1.5"))
+        assertTrue(WebAdBlocker.cinemaSetFitModeJs("cover").contains("object-fit: cover"))
+        assertTrue(WebAdBlocker.resumeVideoAtJs(180L).contains("var target = 180"))
+        assertFalse(WebAdBlocker.shouldBlock("https://edge.bilivideo.com/chunk.m4s", isMainFrame = false))
+    }
 }

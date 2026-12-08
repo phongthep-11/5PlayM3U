@@ -22,6 +22,7 @@ class AppRepository(context: Context) {
     private val channelsFile = File(storageDir, "channels.json")
     private val favoritesFile = File(storageDir, "favorite_channels.json")
     private val recentChannelsFile = File(storageDir, "recent_channels.json")
+    private val continueWatchingFile = File(storageDir, "continue_watching.json")
     private val localVideosFile = File(storageDir, "local_videos.json")
     private val settingsFile = File(storageDir, "settings.json")
 
@@ -47,6 +48,9 @@ class AppRepository(context: Context) {
 
     private val _recentChannelIds = MutableStateFlow<List<String>>(emptyList())
     val recentChannelIds: StateFlow<List<String>> = _recentChannelIds.asStateFlow()
+
+    private val _continueWatching = MutableStateFlow<List<ContinueWatchingItem>>(emptyList())
+    val continueWatching: StateFlow<List<ContinueWatchingItem>> = _continueWatching.asStateFlow()
 
     private val _localVideos = MutableStateFlow<List<LocalVideoItem>>(emptyList())
     val localVideos: StateFlow<List<LocalVideoItem>> = _localVideos.asStateFlow()
@@ -85,6 +89,7 @@ class AppRepository(context: Context) {
             val validIds = _channels.value.map { it.id }.toSet()
             _favoriteChannelIds.value = readStringList(favoritesFile).filter { it in validIds }.toSet()
             _recentChannelIds.value = readStringList(recentChannelsFile).filter { it in validIds }.take(MAX_RECENT_CHANNELS)
+            _continueWatching.value = readContinueWatching()
             _localVideos.value = readLocalVideos()
             _webHistory.value = readHistory()
             _settings.value = readSettings()
@@ -170,6 +175,58 @@ class AppRepository(context: Context) {
             _webHistory.value = emptyList()
         }
         persistHistoryAsync(emptyList())
+    }
+
+    // ---- Continue Watching (Online Movies & Series) ----
+
+    fun saveContinueWatching(
+        title: String,
+        url: String,
+        desktopMode: Boolean = false,
+        positionSeconds: Long = 0L,
+        durationSeconds: Long = 0L
+    ): ContinueWatchingItem {
+        val cleanUrl = M3uNetworkFetcher.normalizeUrl(url)
+        val hostFallback = cleanUrl.removePrefix("https://").removePrefix("http://").substringBefore('/')
+        val cleanTitle = title.trim().ifBlank { hostFallback }
+        val safePos = positionSeconds.coerceAtLeast(0L)
+        val safeDur = durationSeconds.coerceAtLeast(0L)
+        val key = normalizeHistoryKey(cleanUrl)
+
+        val (saved, updated) = synchronized(lock) {
+            val existing = _continueWatching.value.firstOrNull { normalizeHistoryKey(it.url) == key }
+            val item = ContinueWatchingItem(
+                id = existing?.id ?: UUID.randomUUID().toString(),
+                title = cleanTitle,
+                url = cleanUrl,
+                desktopMode = desktopMode,
+                positionSeconds = safePos,
+                durationSeconds = safeDur,
+                updatedAtMillis = System.currentTimeMillis()
+            )
+            val rest = _continueWatching.value.filterNot { normalizeHistoryKey(it.url) == key }
+            val next = (listOf(item) + rest).take(MAX_CONTINUE_WATCHING)
+            _continueWatching.value = next
+            item to next
+        }
+        persistContinueWatchingAsync(updated)
+        return saved
+    }
+
+    fun deleteContinueWatching(id: String) {
+        val updated = synchronized(lock) {
+            val next = _continueWatching.value.filterNot { it.id == id }
+            _continueWatching.value = next
+            next
+        }
+        persistContinueWatchingAsync(updated)
+    }
+
+    fun clearContinueWatching() {
+        synchronized(lock) {
+            _continueWatching.value = emptyList()
+        }
+        persistContinueWatchingAsync(emptyList())
     }
 
     // ---- Local Video Library ----
@@ -777,6 +834,7 @@ class AppRepository(context: Context) {
                 carUiScale = uiScale,
                 defaultDesktopMode = obj.optBoolean("defaultDesktopMode", false),
                 blockPopups = obj.optBoolean("blockPopups", true),
+                redirectShieldEnabled = obj.optBoolean("redirectShieldEnabled", true),
                 adBlockEnabled = obj.optBoolean("adBlockEnabled", true),
                 autoFullscreenVideo = obj.optBoolean("autoFullscreenVideo", true),
                 autoReconnectStreams = obj.optBoolean("autoReconnectStreams", true),
@@ -806,6 +864,7 @@ class AppRepository(context: Context) {
             put("carUiScale", s.carUiScale.name)
             put("defaultDesktopMode", s.defaultDesktopMode)
             put("blockPopups", s.blockPopups)
+            put("redirectShieldEnabled", s.redirectShieldEnabled)
             put("adBlockEnabled", s.adBlockEnabled)
             put("autoFullscreenVideo", s.autoFullscreenVideo)
             put("autoReconnectStreams", s.autoReconnectStreams)
@@ -909,10 +968,57 @@ class AppRepository(context: Context) {
         writeTextAtomic(file, arr.toString())
     }
 
+    private fun persistContinueWatchingAsync(snapshot: List<ContinueWatchingItem>) {
+        ioExecutor.execute {
+            runCatching { writeContinueWatching(snapshot) }
+                .onFailure { Log.w(TAG, "Failed to persist continue watching", it) }
+        }
+    }
+
+    private fun readContinueWatching(): List<ContinueWatchingItem> {
+        if (!continueWatchingFile.exists()) return emptyList()
+        return try {
+            val arr = JSONArray(continueWatchingFile.readText())
+            (0 until arr.length()).map { idx ->
+                val obj = arr.getJSONObject(idx)
+                ContinueWatchingItem(
+                    id = obj.optString("id", UUID.randomUUID().toString()),
+                    title = obj.optString("title", "หนัง/ซีรีส์"),
+                    url = obj.optString("url", ""),
+                    desktopMode = obj.optBoolean("desktopMode", false),
+                    positionSeconds = obj.optLong("positionSeconds", 0L).coerceAtLeast(0L),
+                    durationSeconds = obj.optLong("durationSeconds", 0L).coerceAtLeast(0L),
+                    updatedAtMillis = obj.optLong("updatedAtMillis", System.currentTimeMillis())
+                )
+            }.filter { it.url.isNotBlank() }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun writeContinueWatching(items: List<ContinueWatchingItem>) {
+        val arr = JSONArray()
+        items.forEach { item ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", item.id)
+                    put("title", item.title)
+                    put("url", item.url)
+                    put("desktopMode", item.desktopMode)
+                    put("positionSeconds", item.positionSeconds)
+                    put("durationSeconds", item.durationSeconds)
+                    put("updatedAtMillis", item.updatedAtMillis)
+                }
+            )
+        }
+        writeTextAtomic(continueWatchingFile, arr.toString())
+    }
+
     companion object {
         private const val TAG = "J5AppRepository"
         private const val MAX_HISTORY_ITEMS = 50
         private const val MAX_RECENT_CHANNELS = 15
+        private const val MAX_CONTINUE_WATCHING = 20
 
         internal fun normalizeHistoryKey(url: String): String {
             return url.trim().trimEnd('/').lowercase()

@@ -16,10 +16,15 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
 sealed interface CarCommand {
-    data class OpenUrl(val url: String, val desktopMode: Boolean = false) : CarCommand
+    data class OpenUrl(
+        val url: String,
+        val desktopMode: Boolean = false,
+        val resumePositionSeconds: Long = 0L
+    ) : CarCommand
     data object ResumeWeb : CarCommand
     data class PlayChannel(val channel: M3uChannel) : CarCommand
     data object TogglePlayPause : CarCommand
+    data object PauseAllPlayback : CarCommand
     data object WebBack : CarCommand
     data object WebForward : CarCommand
     data object WebReload : CarCommand
@@ -30,7 +35,8 @@ sealed interface CarCommand {
     data class UpdateWebPreferences(
         val adBlockEnabled: Boolean,
         val autoFullscreenVideo: Boolean,
-        val blockPopups: Boolean
+        val blockPopups: Boolean,
+        val redirectShieldEnabled: Boolean = true
     ) : CarCommand
 }
 
@@ -61,7 +67,12 @@ class CarPlaybackBridge(private val repository: AppRepository) {
     )
     val commands: SharedFlow<CarCommand> = _commands.asSharedFlow()
 
-    fun openUrl(url: String, desktopMode: Boolean = _state.value.desktopMode, titleHint: String? = null) {
+    fun openUrl(
+        url: String,
+        desktopMode: Boolean = _state.value.desktopMode,
+        titleHint: String? = null,
+        resumePositionSeconds: Long = 0L
+    ) {
         val cleanUrl = M3uNetworkFetcher.normalizeUrl(url)
         repository.updateSettings {
             it.copy(
@@ -78,6 +89,7 @@ class CarPlaybackBridge(private val repository: AppRepository) {
                 desktopMode = desktopMode
             )
         }
+        val safeResume = resumePositionSeconds.coerceAtLeast(0L)
         _state.update {
             it.copy(
                 mode = CarDisplayMode.WEB,
@@ -85,10 +97,27 @@ class CarPlaybackBridge(private val repository: AppRepository) {
                 currentTitle = titleHint ?: it.currentTitle,
                 desktopMode = desktopMode,
                 isWebFullscreen = false,
+                pendingResumeUrl = if (safeResume > 0L) cleanUrl else null,
+                pendingResumeSeconds = safeResume,
                 errorMessage = null
             )
         }
-        _commands.tryEmit(CarCommand.OpenUrl(cleanUrl, desktopMode))
+        _commands.tryEmit(CarCommand.OpenUrl(cleanUrl, desktopMode, safeResume))
+    }
+
+    fun consumePendingResumeSeconds(loadedUrl: String): Long {
+        val current = _state.value
+        val targetSec = current.pendingResumeSeconds
+        val targetUrl = current.pendingResumeUrl
+        if (targetSec <= 0L || targetUrl.isNullOrBlank()) return 0L
+        val targetHost = com.j5play.m3u.web.WebAdBlocker.extractHost(targetUrl)
+        val loadedHost = com.j5play.m3u.web.WebAdBlocker.extractHost(loadedUrl)
+        val sameSite = targetHost != null && loadedHost != null &&
+            com.j5play.m3u.web.WebAdBlocker.extractRegistrableDomain(targetHost) ==
+            com.j5play.m3u.web.WebAdBlocker.extractRegistrableDomain(loadedHost)
+        if (!sameSite) return 0L
+        _state.update { it.copy(pendingResumeUrl = null, pendingResumeSeconds = 0L) }
+        return targetSec
     }
 
     fun playChannel(channel: M3uChannel) {
@@ -137,6 +166,11 @@ class CarPlaybackBridge(private val repository: AppRepository) {
         _commands.tryEmit(CarCommand.TogglePlayPause)
     }
 
+    fun pauseAllPlayback() {
+        _state.update { it.copy(isPlaying = false) }
+        _commands.tryEmit(CarCommand.PauseAllPlayback)
+    }
+
     fun webBack() {
         _commands.tryEmit(CarCommand.WebBack)
     }
@@ -161,19 +195,25 @@ class CarPlaybackBridge(private val repository: AppRepository) {
     fun syncWebPreferences(
         adBlockEnabled: Boolean,
         autoFullscreenVideo: Boolean,
-        blockPopups: Boolean = repository.settings.value.blockPopups
+        blockPopups: Boolean = repository.settings.value.blockPopups,
+        redirectShieldEnabled: Boolean = repository.settings.value.redirectShieldEnabled
     ) {
         _commands.tryEmit(
             CarCommand.UpdateWebPreferences(
                 adBlockEnabled = adBlockEnabled,
                 autoFullscreenVideo = autoFullscreenVideo,
-                blockPopups = blockPopups
+                blockPopups = blockPopups,
+                redirectShieldEnabled = redirectShieldEnabled
             )
         )
     }
 
     fun recordBlockedAd() {
         _state.update { it.copy(blockedAdsCount = it.blockedAdsCount + 1) }
+    }
+
+    fun recordBlockedRedirect() {
+        _state.update { it.copy(blockedRedirectsCount = it.blockedRedirectsCount + 1) }
     }
 
     fun setZoom(zoomPercent: Int) {
