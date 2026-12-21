@@ -246,4 +246,64 @@ class EvAnalyticsEngineTest {
         val dirUrl = EvAnalyticsEngine.buildRouteDirectionsMapsUrl("เชียงใหม่")
         assertTrue(dirUrl.startsWith("https://www.google.com/maps/dir/?api=1&destination="))
     }
+
+    @Test
+    fun filtersGpsJitterAndDetectsHardBrakingAndHardAccelerationSegments() {
+        // Stationary GPS jitter (< 2.5m) should add 0 km
+        val jitter = EvTripTelemetryMath.computeSegment(
+            distanceMeters = 1.4,
+            dtMillis = 2_000L,
+            reportedSpeedMps = 0f,
+            previousSpeedKmh = 0.0,
+            millisSinceLastEvent = 10_000L
+        )
+        assertEquals(0.0, jitter.deltaKm, 0.0001)
+        assertEquals(0, jitter.hardBrakeDelta)
+        assertEquals(0, jitter.hardAccelDelta)
+
+        // Normal highway cruising: 50m in 2s (~90 km/h) -> adds 0.05 km, no penalty events
+        val cruise = EvTripTelemetryMath.computeSegment(
+            distanceMeters = 50.0,
+            dtMillis = 2_000L,
+            reportedSpeedMps = 25.0f, // 90 km/h
+            previousSpeedKmh = 88.0,
+            millisSinceLastEvent = 10_000L
+        )
+        assertEquals(0.05, cruise.deltaKm, 0.001)
+        assertEquals(90.0, cruise.speedKmh, 0.1)
+        assertEquals(0, cruise.hardBrakeDelta)
+        assertEquals(0, cruise.hardAccelDelta)
+
+        // Hard braking: 70 km/h -> 30 km/h in 2s (-20 km/h/s <= -12.5)
+        val brake = EvTripTelemetryMath.computeSegment(
+            distanceMeters = 25.0,
+            dtMillis = 2_000L,
+            reportedSpeedMps = 8.33f, // ~30 km/h
+            previousSpeedKmh = 70.0,
+            millisSinceLastEvent = 5_000L
+        )
+        assertEquals(1, brake.hardBrakeDelta)
+        assertTrue(brake.triggeredEvent)
+
+        // Hard acceleration: 20 km/h -> 55 km/h in 2s (+17.5 km/h/s >= +11.5)
+        val accel = EvTripTelemetryMath.computeSegment(
+            distanceMeters = 20.0,
+            dtMillis = 2_000L,
+            reportedSpeedMps = 15.28f, // ~55 km/h
+            previousSpeedKmh = 20.0,
+            millisSinceLastEvent = 5_000L
+        )
+        assertEquals(1, accel.hardAccelDelta)
+        assertTrue(accel.triggeredEvent)
+
+        // Implausible GPS teleport spike (> 220 km/h implied) should be ignored for distance
+        val spike = EvTripTelemetryMath.computeSegment(
+            distanceMeters = 800.0,
+            dtMillis = 2_000L,
+            reportedSpeedMps = 15.0f,
+            previousSpeedKmh = 54.0,
+            millisSinceLastEvent = 10_000L
+        )
+        assertEquals(0.0, spike.deltaKm, 0.0001)
+    }
 }

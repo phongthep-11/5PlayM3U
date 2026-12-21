@@ -23,6 +23,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.j5play.m3u.ev.EvTripForegroundService
 import com.j5play.m3u.ui.CarHubTab
 import com.j5play.m3u.ui.CarTheaterScreen
 import com.j5play.m3u.ui.J5AppScreen
@@ -94,7 +95,8 @@ class MainActivity : ComponentActivity() {
     private val locationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { results ->
-        val granted = results[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+        val granted = hasLocationPermission() ||
+            results[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
             results[Manifest.permission.ACCESS_COARSE_LOCATION] == true
         pendingLocationPermissionCallback?.invoke(granted)
         pendingLocationPermissionCallback = null
@@ -107,18 +109,33 @@ class MainActivity : ComponentActivity() {
             PackageManager.PERMISSION_GRANTED
     }
 
+    private fun hasNotificationPermission(): Boolean {
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
     private fun requestLocationPermission(onResult: (Boolean) -> Unit) {
-        if (hasLocationPermission()) {
+        if (hasLocationPermission() && hasNotificationPermission()) {
             onResult(true)
             return
         }
         pendingLocationPermissionCallback = onResult
-        locationPermissionLauncher.launch(
-            arrayOf(
-                Manifest.permission.ACCESS_FINE_LOCATION,
-                Manifest.permission.ACCESS_COARSE_LOCATION
-            )
-        )
+        val perms = buildList {
+            if (!hasLocationPermission()) {
+                add(Manifest.permission.ACCESS_FINE_LOCATION)
+                add(Manifest.permission.ACCESS_COARSE_LOCATION)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission()) {
+                add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+        if (perms.isEmpty()) {
+            pendingLocationPermissionCallback = null
+            onResult(hasLocationPermission())
+            return
+        }
+        locationPermissionLauncher.launch(perms.toTypedArray())
     }
 
     private val m3uFilePicker = registerForActivityResult(
@@ -240,7 +257,19 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIncomingViewIntent(incoming: Intent?) {
-        if (incoming?.action != Intent.ACTION_VIEW) return
+        if (incoming == null) return
+        if (incoming.getBooleanExtra(EvTripForegroundService.EXTRA_OPEN_EV_DASHBOARD, false)) {
+            incoming.removeExtra(EvTripForegroundService.EXTRA_OPEN_EV_DASHBOARD)
+            val openFinish = incoming.getBooleanExtra(EvTripForegroundService.EXTRA_OPEN_FINISH_TRIP_DIALOG, false)
+            incoming.removeExtra(EvTripForegroundService.EXTRA_OPEN_FINISH_TRIP_DIALOG)
+            requestedTheaterTab = CarHubTab.EV_DASHBOARD
+            viewModel.requestOpenEvTab()
+            if (openFinish) {
+                viewModel.requestOpenFinishTripDialog()
+            }
+            return
+        }
+        if (incoming.action != Intent.ACTION_VIEW) return
         val url = incoming.dataString?.takeIf {
             it.startsWith("http://", ignoreCase = true) ||
                 it.startsWith("https://", ignoreCase = true)

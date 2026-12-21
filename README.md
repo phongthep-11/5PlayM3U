@@ -6,9 +6,12 @@
 
 ---
 
-## ฟีเจอร์หลัก (`v2.12.0` — EV Trip Range & Cost Planner + Full-App OEM Frost-Pearl UI)
+## ฟีเจอร์หลัก (`v2.13.0` — Background GPS Drive-Safe Trip Recording + EV Trip Planner & OEM Frost-Pearl UI)
 
-1. **ธีม OEM Frost-Pearl ทั้งแอป (ขาวมุกสไตล์หน้าจอรถ EV แท้ + สลับโหมดมืดได้ทุกหน้า)**
+1. **🛰️ จับทริป GPS เบื้องหลังไม่หลุดตอนเข้าเกียร์ D (`EvTripForegroundService` + Application-Scoped `EvGpsTripTracker`)**
+   - ออกแบบเฉพาะสำหรับ **Android 14–16 + Android Auto**: กด **"จับทริป GPS"** ตอนจอดเกียร์ P แล้วเข้าเกียร์ **D** ขับรถตามปกติ (แม้ Android Auto จะซ่อน/ปิดหน้าจอแอปเพื่อความปลอดภัย) ระบบ **Foreground Location Service (`foregroundServiceType="location"`)** จะเก็บระยะทาง, ความเร็ว, ย่านความเร็ว `30–95+` และคะแนน Eco Score ต่อเนื่องในพื้นหลังไม่หลุด พร้อมกู้คืนข้อมูลทริปอัตโนมัติและแถบแจ้งเตือนสดแบบเงียบที่มีปุ่ม **"จบทริป & บันทึก"** ได้ใน 1 แตะเมื่อจอดเกียร์ P
+
+2. **ธีม OEM Frost-Pearl ทั้งแอป (ขาวมุกสไตล์หน้าจอรถ EV แท้ + สลับโหมดมืดได้ทุกหน้า)**
    - ปรับ UI/UX ทั้งระบบให้เป็นดีไซน์ **OEM Frost-Pearl** (พื้นหลังขาวมุก `#EEF2F7`, การ์ดขาวคมชัดขอบบาง `#DCE3EE`, ปุ่มแถบสีโคบอลต์บลู/เขียวมรกต/ทองอำพัน) ครอบคลุมครบทุกหน้า: **หน้าจอรถยนต์ (`CarTheaterScreen`), โหมดแบ่ง 2 จอ (`CarSplitViewPane`), แดชบอร์ด EV 6 หน้า (`EvDashboardScreen`), หน้าจอมือถือ (`J5AppScreen`), หน้าต่างสั่งงานด้วยเสียง (`VoiceAssistantOverlay`), QR รีโมทผู้โดยสาร (`PassengerCastDialog` + หน้าเว็บรีโมทผู้โดยสาร)** พร้อมปุ่มสลับ **โหมดสว่าง OEM / โหมดมืด Obsidian** ได้ใน 1 แตะจากทุกหน้าและในหน้าตั้งค่า
 
 2. **หน้าจอรถยนต์ & แดชบอร์ด EV (OEM 6-Page EV Dashboard, Trip Planner, Car Browser, Passenger Cast, Voice Assistant & Split View)**

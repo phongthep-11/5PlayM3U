@@ -199,6 +199,7 @@ fun EvDashboardScreen(
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 6 })
     val scope = rememberCoroutineScope()
     val requestedEvPage by viewModel.requestedEvPage.collectAsState()
+    val openFinishTripRequest by viewModel.openFinishTripRequest.collectAsState()
 
     LaunchedEffect(requestedEvPage) {
         val target = requestedEvPage
@@ -211,6 +212,15 @@ fun EvDashboardScreen(
     var showVehicleSettings by remember { mutableStateOf(false) }
     var showManualTripDialog by remember { mutableStateOf(false) }
     var showFinishTripDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(openFinishTripRequest, liveTrip.isTracking) {
+        if (openFinishTripRequest && liveTrip.isTracking) {
+            showFinishTripDialog = true
+            viewModel.consumeOpenFinishTripDialog()
+        } else if (openFinishTripRequest) {
+            viewModel.consumeOpenFinishTripDialog()
+        }
+    }
     var showChargeDialog by remember { mutableStateOf(false) }
     var showHistoryDialog by remember { mutableStateOf(false) }
     var chargerPowerKw by remember { mutableDoubleStateOf(50.0) }
@@ -3111,7 +3121,11 @@ private fun OemBottomCockpitDock(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "● GPS: ${"%.2f".format(liveTrip.distanceKm)} กม. • ${liveTrip.currentSpeedKmh.roundToInt()} กม./ชม. • ${CinemaTimeFormat.formatTimestamp(liveTrip.durationSeconds)} • Eco ${liveTrip.liveEcoScore}",
+                        text = if (liveTrip.isBackgroundServiceActive) {
+                            "● GPS เบื้องหลัง (ขับเกียร์ D ไม่หลุด): ${"%.2f".format(liveTrip.distanceKm)} กม. • ${liveTrip.currentSpeedKmh.roundToInt()} กม./ชม. • ${CinemaTimeFormat.formatTimestamp(liveTrip.durationSeconds)} • Eco ${liveTrip.liveEcoScore}"
+                        } else {
+                            "● GPS: ${"%.2f".format(liveTrip.distanceKm)} กม. • ${liveTrip.currentSpeedKmh.roundToInt()} กม./ชม. • ${CinemaTimeFormat.formatTimestamp(liveTrip.durationSeconds)} • Eco ${liveTrip.liveEcoScore}"
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = palette.emerald,

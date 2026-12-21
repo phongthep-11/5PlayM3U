@@ -31,8 +31,8 @@ import com.j5play.m3u.data.SplitPaneRatio
 import com.j5play.m3u.data.WebHistoryItem
 import com.j5play.m3u.ev.EvAnalyticsEngine
 import com.j5play.m3u.ev.EvChargeRecord
-import com.j5play.m3u.ev.EvGpsTripTracker
 import com.j5play.m3u.ev.EvSpeedBand
+import com.j5play.m3u.ev.EvTripForegroundService
 import com.j5play.m3u.ev.EvTripRecord
 import com.j5play.m3u.ev.EvVehicleProfile
 import com.j5play.m3u.ev.LiveEvTripState
@@ -80,7 +80,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val evProfile: StateFlow<EvVehicleProfile> = repository.evProfile
     val evTrips: StateFlow<List<EvTripRecord>> = repository.evTrips
     val evCharges: StateFlow<List<EvChargeRecord>> = repository.evCharges
-    private val gpsTripTracker = EvGpsTripTracker(application)
+    private val gpsTripTracker = app.gpsTripTracker
     val liveEvTrip: StateFlow<LiveEvTripState> = gpsTripTracker.state
 
     private val _isBusy = MutableStateFlow(false)
@@ -105,6 +105,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         checkForCloudUpdate(silent = true)
+        if (gpsTripTracker.state.value.isTracking && !gpsTripTracker.state.value.isBackgroundServiceActive) {
+            EvTripForegroundService.startTracking(app, gpsTripTracker.state.value.startSocPercent)
+        }
     }
 
     // ---- Cloud Auto-Updater (GitHub Releases) ----
@@ -842,7 +845,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
-        gpsTripTracker.cancel()
+        // Keep gpsTripTracker & EvTripForegroundService running when Android Auto closes UI in Drive (D)
         passengerCastServer?.stop()
         passengerCastServer = null
         super.onCleared()
@@ -853,12 +856,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _requestedEvPage = MutableStateFlow<Int?>(null)
     val requestedEvPage: StateFlow<Int?> = _requestedEvPage.asStateFlow()
 
+    private val _openEvTabSignal = MutableStateFlow(0)
+    val openEvTabSignal: StateFlow<Int> = _openEvTabSignal.asStateFlow()
+
+    private val _openFinishTripRequest = MutableStateFlow(false)
+    val openFinishTripRequest: StateFlow<Boolean> = _openFinishTripRequest.asStateFlow()
+
     fun requestEvDashboardPage(pageIndex: Int) {
         _requestedEvPage.value = pageIndex.coerceIn(0, 5)
     }
 
     fun clearRequestedEvPage() {
         _requestedEvPage.value = null
+    }
+
+    fun requestOpenEvTab() {
+        _openEvTabSignal.update { it + 1 }
+    }
+
+    fun requestOpenFinishTripDialog() {
+        if (gpsTripTracker.state.value.isTracking) {
+            _openFinishTripRequest.value = true
+        }
+    }
+
+    fun consumeOpenFinishTripDialog() {
+        _openFinishTripRequest.value = false
     }
 
     fun updateEvCurrentSoc(socPercent: Int) {
@@ -897,17 +920,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun startEvGpsTrip(startSocPercent: Int = evProfile.value.currentSocPercent) {
-        repository.updateEvProfile { it.copy(currentSocPercent = startSocPercent.coerceIn(0, 100)) }
-        val started = gpsTripTracker.start(startSocPercent)
-        notify(
-            if (started) "เริ่มจับทริปด้วย GPS แล้ว (แบตเริ่มต้น $startSocPercent%)"
-            else "เปิด GPS ไม่สำเร็จ กรุณาตรวจสอบสิทธิ์ตำแหน่ง (Location)"
-        )
+        val clampedSoc = startSocPercent.coerceIn(0, 100)
+        repository.updateEvProfile { it.copy(currentSocPercent = clampedSoc) }
+        val started = gpsTripTracker.start(clampedSoc)
+        if (started) {
+            val fgsOk = EvTripForegroundService.startTracking(app, clampedSoc)
+            notify(
+                if (fgsOk) {
+                    "เริ่มจับทริป GPS เบื้องหลังแล้ว (เข้าเกียร์ D เก็บข้อมูลต่อเนื่องไม่หลุด)"
+                } else {
+                    "เริ่มจับทริปด้วย GPS แล้ว (แบตเริ่มต้น $clampedSoc%)"
+                }
+            )
+        } else {
+            EvTripForegroundService.stopService(app)
+            notify("เปิด GPS ไม่สำเร็จ กรุณาตรวจสอบสิทธิ์ตำแหน่ง (Location)")
+        }
     }
 
     fun finishEvGpsTrip(endSocPercent: Int) {
         val profile = evProfile.value
         val record = gpsTripTracker.finishAndBuildTrip(endSocPercent, profile)
+        EvTripForegroundService.stopService(app)
         repository.updateEvProfile { it.copy(currentSocPercent = endSocPercent.coerceIn(0, 100)) }
         if (record != null) {
             repository.addEvTrip(record)
@@ -917,6 +951,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun cancelEvGpsTrip() {
         gpsTripTracker.cancel()
+        EvTripForegroundService.stopService(app)
         notify("ยกเลิกการจับทริป GPS แล้ว")
     }
 

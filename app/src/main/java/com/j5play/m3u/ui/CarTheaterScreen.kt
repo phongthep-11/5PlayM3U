@@ -428,6 +428,7 @@ fun CarTheaterScreen(
     val carState by viewModel.carState.collectAsState()
     val settings by viewModel.settings.collectAsState()
     val evProfile by viewModel.evProfile.collectAsState()
+    val openEvTabSignal by viewModel.openEvTabSignal.collectAsState()
     val bookmarks by viewModel.bookmarks.collectAsState()
     val webHistory by viewModel.webHistory.collectAsState()
     val continueWatching by viewModel.continueWatching.collectAsState()
@@ -507,6 +508,13 @@ fun CarTheaterScreen(
         openUrlInSecondary(EV_CHARGER_MAPS_URL, false, "สถานีชาร์จ EV ใกล้ฉัน")
         if (!splitEnabled) {
             viewModel.updateSplitScreenEnabled(true)
+        }
+    }
+
+    LaunchedEffect(openEvTabSignal) {
+        if (openEvTabSignal > 0) {
+            immersiveFullscreen = false
+            activeTab = CarHubTab.EV_DASHBOARD
         }
     }
 

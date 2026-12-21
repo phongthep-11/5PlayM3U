@@ -236,6 +236,7 @@ fun J5AppScreen(
     val localVideos by viewModel.localVideos.collectAsState()
     val settings by viewModel.settings.collectAsState()
     val evProfile by viewModel.evProfile.collectAsState()
+    val openEvTabSignal by viewModel.openEvTabSignal.collectAsState()
     val carState by viewModel.carState.collectAsState()
     val isBusy by viewModel.isBusy.collectAsState()
     val previewTarget by viewModel.previewTarget.collectAsState()
@@ -305,6 +306,12 @@ fun J5AppScreen(
             }
         }
     )
+
+    LaunchedEffect(openEvTabSignal) {
+        if (openEvTabSignal > 0) {
+            selectedTab = AppTab.EV
+        }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.messages.collect { msg ->
@@ -2344,6 +2351,28 @@ private fun SettingsTab(
                         color = if (hasGpsPermission) EvEmerald else EvCyan,
                         fontWeight = FontWeight.Bold
                     )
+                }
+            )
+            SubtleDivider()
+            SettingRowItem(
+                icon = Icons.Rounded.Bolt,
+                iconTint = EvEmerald,
+                title = "ตั้งค่าไม่จำกัดแบต (จับทริป GPS ตอนขับเกียร์ D)",
+                subtitle = "แนะนำตั้งค่าแอป J5PlayM3U เป็น \"ไม่จำกัด\" เพื่อให้ GPS เบื้องหลังทำงานต่อเนื่องไม่หลุดบน Android 16",
+                onClick = {
+                    val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    val ok = runCatching { context.startActivity(intent) }.isSuccess
+                    if (!ok) {
+                        val fallback = Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:${context.packageName}")
+                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        runCatching { context.startActivity(fallback) }
+                    }
+                },
+                trailing = {
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = EvTextMuted)
                 }
             )
             SubtleDivider()

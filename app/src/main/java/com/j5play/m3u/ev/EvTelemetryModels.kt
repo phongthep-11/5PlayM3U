@@ -79,6 +79,7 @@ data class EvChargeRecord(
 
 data class LiveEvTripState(
     val isTracking: Boolean = false,
+    val isBackgroundServiceActive: Boolean = false,
     val startedAtMillis: Long = 0L,
     val startSocPercent: Int = 80,
     val distanceKm: Double = 0.0,
