@@ -46,9 +46,11 @@ import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
@@ -64,6 +66,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
@@ -102,7 +105,10 @@ import com.j5play.m3u.ev.EvDailyDistancePoint
 import com.j5play.m3u.ev.EvDashboardSummary
 import com.j5play.m3u.ev.EvSpeedBand
 import com.j5play.m3u.ev.EvSpeedBandEfficiency
+import com.j5play.m3u.ev.EvTripPlanInput
+import com.j5play.m3u.ev.EvTripPlanResult
 import com.j5play.m3u.ev.EvTripRecord
+import com.j5play.m3u.ev.EvTripSpeedProfile
 import com.j5play.m3u.ev.EvVehicleProfile
 import com.j5play.m3u.ev.LiveEvTripState
 import com.j5play.m3u.ui.theme.EvCyan
@@ -190,8 +196,17 @@ fun EvDashboardScreen(
         EvAnalyticsEngine.computeDashboardSummary(profile, trips, charges)
     }
 
-    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 5 })
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 6 })
     val scope = rememberCoroutineScope()
+    val requestedEvPage by viewModel.requestedEvPage.collectAsState()
+
+    LaunchedEffect(requestedEvPage) {
+        val target = requestedEvPage
+        if (target != null) {
+            pagerState.animateScrollToPage(target.coerceIn(0, 5))
+            viewModel.clearRequestedEvPage()
+        }
+    }
 
     var showVehicleSettings by remember { mutableStateOf(false) }
     var showManualTripDialog by remember { mutableStateOf(false) }
@@ -203,7 +218,7 @@ fun EvDashboardScreen(
 
     val goToPage: (Int) -> Unit = { idx ->
         scope.launch {
-            pagerState.animateScrollToPage(idx.coerceIn(0, 4))
+            pagerState.animateScrollToPage(idx.coerceIn(0, 5))
         }
     }
 
@@ -345,13 +360,28 @@ fun EvDashboardScreen(
                         onGoHome = { goToPage(0) },
                         onNextPage = { goToPage(4) }
                     )
-                    else -> Page4EcoScoreAndSpeedShareCard(
+                    4 -> Page4EcoScoreAndSpeedShareCard(
                         summary = summary,
                         tripCount = trips.size,
                         chargeCount = charges.size,
                         palette = palette,
                         isWide = isWide,
                         onOpenHistory = { showHistoryDialog = true },
+                        onGoHome = { goToPage(0) },
+                        onNextPage = { goToPage(5) }
+                    )
+                    else -> Page5EvTripPlannerCard(
+                        profile = profile,
+                        trips = trips,
+                        palette = palette,
+                        isWide = isWide,
+                        onOpenMapsUrl = { url, title ->
+                            if (onOpenQuickUrl != null) {
+                                onOpenQuickUrl(url, title, false)
+                            } else {
+                                onOpenEvChargersMap?.invoke()
+                            }
+                        },
                         onGoHome = { goToPage(0) }
                     )
                 }
@@ -373,6 +403,7 @@ fun EvDashboardScreen(
                 onCancelGps = { viewModel.cancelEvGpsTrip() },
                 onOpenManualTrip = { showManualTripDialog = true },
                 onOpenAddCharge = { showChargeDialog = true },
+                onOpenTripPlanner = { goToPage(5) },
                 onCycleReserve = cycleReservePercent,
                 onOpenEvChargersMap = onOpenEvChargersMap,
                 onOpenHistory = { showHistoryDialog = true },
@@ -1808,7 +1839,8 @@ private fun Page4EcoScoreAndSpeedShareCard(
     palette: EvDashPalette,
     isWide: Boolean,
     onOpenHistory: () -> Unit,
-    onGoHome: () -> Unit
+    onGoHome: () -> Unit,
+    onNextPage: () -> Unit
 ) {
     OemPageCard(palette = palette) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -1867,11 +1899,728 @@ private fun Page4EcoScoreAndSpeedShareCard(
                 showHomeButton = true,
                 onGoHome = onGoHome,
                 showNextButton = true,
+                nextLabel = "วางแผนทริป",
+                onNext = onNextPage
+            )
+        }
+    }
+}
+
+// =========================================================================
+// PAGE 5: Out-of-Province EV Trip Range & Cost Planner (OEM Frost-Pearl)
+// =========================================================================
+
+@Composable
+private fun Page5EvTripPlannerCard(
+    profile: EvVehicleProfile,
+    trips: List<EvTripRecord>,
+    palette: EvDashPalette,
+    isWide: Boolean,
+    onOpenMapsUrl: (url: String, title: String) -> Unit,
+    onGoHome: () -> Unit
+) {
+    var destinationName by remember { mutableStateOf("พัทยา") }
+    var oneWayKm by remember { mutableDoubleStateOf(150.0) }
+    var roundTrip by remember { mutableStateOf(true) }
+    var useFullBatteryStart by remember { mutableStateOf(false) }
+    var customStartSoc by remember(profile.currentSocPercent) { mutableIntStateOf(profile.currentSocPercent) }
+    var speedProfile by remember { mutableStateOf(EvTripSpeedProfile.HIGHWAY) }
+    var chargerPowerKw by remember { mutableDoubleStateOf(80.0) }
+    var usePublicDcRate by remember { mutableStateOf(true) }
+    var showCustomRouteDialog by remember { mutableStateOf(false) }
+
+    val startSoc = if (useFullBatteryStart) 100 else customStartSoc
+    val chargerRate = if (usePublicDcRate) 7.5 else profile.electricityRateBahtPerKwh
+
+    val plan = remember(
+        profile,
+        trips,
+        destinationName,
+        oneWayKm,
+        roundTrip,
+        startSoc,
+        speedProfile,
+        chargerPowerKw,
+        chargerRate
+    ) {
+        EvAnalyticsEngine.planTrip(
+            profile = profile,
+            trips = trips,
+            input = EvTripPlanInput(
+                destinationName = destinationName,
+                oneWayDistanceKm = oneWayKm,
+                roundTrip = roundTrip,
+                startSocPercent = startSoc,
+                reservePercent = profile.reservePercent,
+                speedProfile = speedProfile,
+                chargerPowerKw = chargerPowerKw,
+                publicChargerRateBahtPerKwh = chargerRate,
+                chargeStopTargetSoc = 80
+            )
+        )
+    }
+
+    if (showCustomRouteDialog) {
+        CustomTripRouteDialog(
+            initialDest = destinationName,
+            initialKm = oneWayKm,
+            onDismiss = { showCustomRouteDialog = false },
+            onConfirm = { name, km ->
+                destinationName = name.trim().ifBlank { "ทริปของฉัน" }
+                oneWayKm = km.coerceIn(5.0, 2500.0)
+                showCustomRouteDialog = false
+            }
+        )
+    }
+
+    OemPageCard(palette = palette) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+            ) {
+                if (isWide) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        TripPlannerControlsColumn(
+                            profile = profile,
+                            destinationName = destinationName,
+                            oneWayKm = oneWayKm,
+                            roundTrip = roundTrip,
+                            startSoc = startSoc,
+                            useFullBatteryStart = useFullBatteryStart,
+                            speedProfile = speedProfile,
+                            chargerPowerKw = chargerPowerKw,
+                            usePublicDcRate = usePublicDcRate,
+                            palette = palette,
+                            onSelectPreset = { preset ->
+                                destinationName = preset.name
+                                oneWayKm = preset.oneWayKm
+                            },
+                            onOpenCustomRoute = { showCustomRouteDialog = true },
+                            onAdjustKm = { delta -> oneWayKm = (oneWayKm + delta).coerceIn(10.0, 2500.0) },
+                            onSetRoundTrip = { roundTrip = it },
+                            onSetUseFullStart = { useFull ->
+                                useFullBatteryStart = useFull
+                                if (!useFull) customStartSoc = profile.currentSocPercent
+                            },
+                            onAdjustStartSoc = { delta ->
+                                useFullBatteryStart = false
+                                customStartSoc = (customStartSoc + delta).coerceIn(10, 100)
+                            },
+                            onSelectSpeedProfile = { speedProfile = it },
+                            onSelectChargerPower = { chargerPowerKw = it },
+                            onSetUsePublicRate = { usePublicDcRate = it },
+                            modifier = Modifier.weight(1.05f)
+                        )
+                        TripPlannerResultColumn(
+                            plan = plan,
+                            palette = palette,
+                            onOpenEvChargers = {
+                                onOpenMapsUrl(
+                                    EvAnalyticsEngine.buildEvChargersMapsUrl(plan.destinationName),
+                                    "ตู้ชาร์จ EV ${plan.destinationName}"
+                                )
+                            },
+                            onOpenDirections = {
+                                onOpenMapsUrl(
+                                    EvAnalyticsEngine.buildRouteDirectionsMapsUrl(plan.destinationName),
+                                    "นำทางไป ${plan.destinationName}"
+                                )
+                            },
+                            modifier = Modifier.weight(1.15f)
+                        )
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        TripPlannerControlsColumn(
+                            profile = profile,
+                            destinationName = destinationName,
+                            oneWayKm = oneWayKm,
+                            roundTrip = roundTrip,
+                            startSoc = startSoc,
+                            useFullBatteryStart = useFullBatteryStart,
+                            speedProfile = speedProfile,
+                            chargerPowerKw = chargerPowerKw,
+                            usePublicDcRate = usePublicDcRate,
+                            palette = palette,
+                            onSelectPreset = { preset ->
+                                destinationName = preset.name
+                                oneWayKm = preset.oneWayKm
+                            },
+                            onOpenCustomRoute = { showCustomRouteDialog = true },
+                            onAdjustKm = { delta -> oneWayKm = (oneWayKm + delta).coerceIn(10.0, 2500.0) },
+                            onSetRoundTrip = { roundTrip = it },
+                            onSetUseFullStart = { useFull ->
+                                useFullBatteryStart = useFull
+                                if (!useFull) customStartSoc = profile.currentSocPercent
+                            },
+                            onAdjustStartSoc = { delta ->
+                                useFullBatteryStart = false
+                                customStartSoc = (customStartSoc + delta).coerceIn(10, 100)
+                            },
+                            onSelectSpeedProfile = { speedProfile = it },
+                            onSelectChargerPower = { chargerPowerKw = it },
+                            onSetUsePublicRate = { usePublicDcRate = it },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        TripPlannerResultColumn(
+                            plan = plan,
+                            palette = palette,
+                            onOpenEvChargers = {
+                                onOpenMapsUrl(
+                                    EvAnalyticsEngine.buildEvChargersMapsUrl(plan.destinationName),
+                                    "ตู้ชาร์จ EV ${plan.destinationName}"
+                                )
+                            },
+                            onOpenDirections = {
+                                onOpenMapsUrl(
+                                    EvAnalyticsEngine.buildRouteDirectionsMapsUrl(plan.destinationName),
+                                    "นำทางไป ${plan.destinationName}"
+                                )
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+
+            OemCardFooterStrip(
+                palette = palette,
+                leftText = "คำนวณจาก ${"%.2f".format(plan.effectiveKmPerPercent)} กม./1% (${if (plan.isUsingLearnedData) "พฤติกรรมจริง 30 วัน" else "ค่าเริ่มต้นรถ"}) • สำรอง ${plan.reservePercent}%",
+                showHomeButton = true,
+                onGoHome = onGoHome,
+                showNextButton = true,
                 nextLabel = "กลับหน้าแรก",
                 onNext = onGoHome
             )
         }
     }
+}
+
+@Composable
+private fun TripPlannerControlsColumn(
+    profile: EvVehicleProfile,
+    destinationName: String,
+    oneWayKm: Double,
+    roundTrip: Boolean,
+    startSoc: Int,
+    useFullBatteryStart: Boolean,
+    speedProfile: EvTripSpeedProfile,
+    chargerPowerKw: Double,
+    usePublicDcRate: Boolean,
+    palette: EvDashPalette,
+    onSelectPreset: (com.j5play.m3u.ev.EvRoutePreset) -> Unit,
+    onOpenCustomRoute: () -> Unit,
+    onAdjustKm: (Double) -> Unit,
+    onSetRoundTrip: (Boolean) -> Unit,
+    onSetUseFullStart: (Boolean) -> Unit,
+    onAdjustStartSoc: (Int) -> Unit,
+    onSelectSpeedProfile: (EvTripSpeedProfile) -> Unit,
+    onSelectChargerPower: (Double) -> Unit,
+    onSetUsePublicRate: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(Icons.Rounded.Route, contentDescription = null, tint = palette.blue, modifier = Modifier.size(18.dp))
+                Text(
+                    text = "วางแผนทริป EV ต่างจังหวัด",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.textPrimary
+                )
+            }
+            OemMiniTogglePill(
+                label = "กรอกเอง",
+                selected = false,
+                palette = palette,
+                onClick = onOpenCustomRoute
+            )
+        }
+
+        // Popular Thai highway destinations
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            EvAnalyticsEngine.thaiRoutePresets.forEach { preset ->
+                val isSelected = destinationName == preset.name && abs(oneWayKm - preset.oneWayKm) < 1.0
+                OemMiniTogglePill(
+                    label = "${preset.name} (${preset.oneWayKm.roundToInt()})",
+                    selected = isSelected,
+                    palette = palette,
+                    onClick = { onSelectPreset(preset) }
+                )
+            }
+        }
+
+        // Distance Stepper + Round-Trip / One-Way Toggle
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(palette.surfaceSoft)
+                .border(1.dp, palette.border, RoundedCornerShape(14.dp))
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "ระยะทางขาไป ($destinationName)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    OemMiniTogglePill("ไป-กลับ", roundTrip, palette) { onSetRoundTrip(true) }
+                    OemMiniTogglePill("เที่ยวเดียว", !roundTrip, palette) { onSetRoundTrip(false) }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                OemMiniTogglePill("-50", false, palette) { onAdjustKm(-50.0) }
+                OemMiniTogglePill("-10", false, palette) { onAdjustKm(-10.0) }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(palette.card)
+                        .border(1.dp, palette.border, RoundedCornerShape(10.dp))
+                        .clickable(onClick = onOpenCustomRoute)
+                        .padding(vertical = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "${oneWayKm.roundToInt()} กม." + if (roundTrip) " (รวม ${(oneWayKm * 2).roundToInt()})" else "",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = palette.blue,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                OemMiniTogglePill("+10", false, palette) { onAdjustKm(+10.0) }
+                OemMiniTogglePill("+50", false, palette) { onAdjustKm(+50.0) }
+            }
+        }
+
+        // Start Battery % + Speed Profile + Charger Power
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(palette.surfaceSoft)
+                .border(1.dp, palette.border, RoundedCornerShape(14.dp))
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Text("แบตออก:", style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
+                OemMiniTogglePill(
+                    label = "ตอนนี้ ${profile.currentSocPercent}%",
+                    selected = !useFullBatteryStart && startSoc == profile.currentSocPercent,
+                    palette = palette,
+                    onClick = { onSetUseFullStart(false) }
+                )
+                OemMiniTogglePill(
+                    label = "เต็ม 100%",
+                    selected = useFullBatteryStart || startSoc == 100,
+                    palette = palette,
+                    onClick = { onSetUseFullStart(true) }
+                )
+                OemMiniTogglePill("-5%", false, palette) { onAdjustStartSoc(-5) }
+                OemMiniTogglePill("+5%", false, palette) { onAdjustStartSoc(+5) }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Text("ความเร็ว:", style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
+                EvTripSpeedProfile.entries.forEach { sp ->
+                    OemMiniTogglePill(
+                        label = "${sp.label} ${sp.speedRangeLabel}",
+                        selected = speedProfile == sp,
+                        palette = palette,
+                        onClick = { onSelectSpeedProfile(sp) }
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Text("ตู้ชาร์จ:", style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
+                listOf(50.0 to "50kW", 80.0 to "80kW", 120.0 to "120kW").forEach { (kw, lbl) ->
+                    OemMiniTogglePill(lbl, chargerPowerKw == kw, palette) { onSelectChargerPower(kw) }
+                }
+                OemMiniTogglePill(
+                    label = if (usePublicDcRate) "DC 7.5฿" else "บ้าน ${"%.1f".format(profile.electricityRateBahtPerKwh)}฿",
+                    selected = usePublicDcRate,
+                    palette = palette,
+                    onClick = { onSetUsePublicRate(!usePublicDcRate) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TripPlannerResultColumn(
+    plan: EvTripPlanResult,
+    palette: EvDashPalette,
+    onOpenEvChargers: () -> Unit,
+    onOpenDirections: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val noChargeNeeded = plan.canCompleteWithoutCharge
+    val bannerColor = if (noChargeNeeded) palette.emeraldSoft else palette.gold.copy(alpha = 0.14f)
+    val bannerBorder = if (noChargeNeeded) palette.emerald.copy(alpha = 0.45f) else palette.gold.copy(alpha = 0.45f)
+    val bannerAccent = if (noChargeNeeded) palette.emerald else palette.gold
+
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // 1. Hero Feasibility Verdict Banner
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(15.dp))
+                .background(bannerColor)
+                .border(1.dp, bannerBorder, RoundedCornerShape(15.dp))
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = if (noChargeNeeded) {
+                        if (plan.roundTrip) "✓ ไป-กลับได้สบาย ไม่ต้องแวะชาร์จ" else "✓ วิ่งถึงปลายทางได้ ไม่ต้องแวะชาร์จ"
+                    } else {
+                        "⚡ แนะนำแวะชาร์จ ${plan.chargeStops.size} ครั้ง (+${plan.totalChargeMinutes} นาที)"
+                    },
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = bannerAccent,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "${plan.totalDistanceKm.roundToInt()} กม.",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = palette.textPrimary
+                )
+            }
+
+            // 3-node Battery Journey Strip
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                JourneySocNode(
+                    label = "ออกเดินทาง",
+                    socText = "${plan.startSocPercent}%",
+                    tint = palette.blue,
+                    palette = palette,
+                    modifier = Modifier.weight(1f)
+                )
+                Text("→", color = palette.textMuted, fontWeight = FontWeight.Bold)
+                val destSoc = if (plan.canReachOneWayWithoutCharge) plan.rawArrivalOneWaySocPercent else plan.simulatedArrivalOneWaySocPercent
+                JourneySocNode(
+                    label = "ถึง${plan.destinationName}",
+                    socText = "$destSoc%",
+                    tint = if (plan.canReachOneWayWithoutCharge) palette.emerald else palette.gold,
+                    palette = palette,
+                    modifier = Modifier.weight(1f)
+                )
+                if (plan.roundTrip) {
+                    Text("→", color = palette.textMuted, fontWeight = FontWeight.Bold)
+                    val finalSoc = if (noChargeNeeded) plan.rawArrivalFinalSocPercent else plan.simulatedFinalSocPercent
+                    JourneySocNode(
+                        label = "กลับถึงบ้าน",
+                        socText = "$finalSoc%",
+                        tint = if (finalSoc >= plan.reservePercent) palette.emerald else palette.rose,
+                        palette = palette,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        // 2. Cost / Duration / Savings KPI Strip
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            OemKpiSmallCard(
+                label = "ค่าไฟทั้งทริป",
+                value = "~${plan.totalElectricityCostBaht.roundToInt()} ฿",
+                valueColor = palette.gold,
+                palette = palette,
+                modifier = Modifier.weight(1f)
+            )
+            OemKpiSmallCard(
+                label = "ขับ+ชาร์จ",
+                value = formatHoursMinutes(plan.estimatedDrivingMinutes + plan.totalChargeMinutes),
+                valueColor = palette.blue,
+                palette = palette,
+                modifier = Modifier.weight(1f)
+            )
+            OemKpiSmallCard(
+                label = "ประหยัดน้ำมัน",
+                value = "~${plan.estimatedSavingsVsGasBaht.roundToInt()} ฿",
+                valueColor = palette.emerald,
+                palette = palette,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        // 3. Planned Charge Stops Breakdown (when stops > 0)
+        if (plan.chargeStops.isNotEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(palette.surfaceSoft)
+                    .border(1.dp, palette.border, RoundedCornerShape(14.dp))
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Text(
+                    text = "แผนจุดแวะชาร์จ (เหลือแบตสำรอง ${plan.reservePercent}% ทุกช่วง)",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.textPrimary
+                )
+                plan.chargeStops.take(4).forEach { stop ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(palette.card)
+                            .border(1.dp, palette.border, RoundedCornerShape(9.dp))
+                            .padding(horizontal = 9.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "จุดที่ ${stop.stopNumber} (${stop.legLabel} • กม.ที่ ${stop.atDistanceKm})",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "ชาร์จ ${stop.arrivalSocPercent}% → ${stop.chargeToSocPercent}% (${"%.1f".format(stop.energyKwh)} kWh)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.textSecondary
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = "~${stop.estimatedMinutes} นาที",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = palette.emerald
+                            )
+                            Text(
+                                text = "~${stop.estimatedCostBaht.roundToInt()} ฿",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.gold,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+                if (plan.chargeStops.size > 4) {
+                    Text(
+                        text = "+ อีก ${plan.chargeStops.size - 4} จุดชาร์จ (รวมชาร์จ ${plan.totalChargeMinutes} นาที)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.textMuted
+                    )
+                }
+            }
+        }
+
+        // 4. 1-Tap Google Maps EV Chargers & Directions Buttons
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(palette.emerald)
+                    .clickable(onClick = onOpenEvChargers)
+                    .padding(horizontal = 10.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Icon(Icons.Rounded.EvStation, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = "หาตู้ชาร์จ${plan.destinationName}",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(palette.blue)
+                    .clickable(onClick = onOpenDirections)
+                    .padding(horizontal = 10.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Icon(Icons.Rounded.Navigation, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = "เปิดเส้นทาง Maps",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun JourneySocNode(
+    label: String,
+    socText: String,
+    tint: Color,
+    palette: EvDashPalette,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier.padding(horizontal = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = label,
+            fontSize = 10.sp,
+            color = palette.textSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = socText,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.ExtraBold,
+            color = tint
+        )
+    }
+}
+
+private fun formatHoursMinutes(totalMinutes: Int): String {
+    val safe = totalMinutes.coerceAtLeast(0)
+    val h = safe / 60
+    val m = safe % 60
+    return when {
+        h <= 0 -> "$m น."
+        m == 0 -> "$h ชม."
+        else -> "$h ชม. $m น."
+    }
+}
+
+@Composable
+private fun CustomTripRouteDialog(
+    initialDest: String,
+    initialKm: Double,
+    onDismiss: () -> Unit,
+    onConfirm: (destinationName: String, oneWayKm: Double) -> Unit
+) {
+    var name by remember(initialDest) { mutableStateOf(initialDest) }
+    var kmText by remember(initialKm) { mutableStateOf(initialKm.roundToInt().toString()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(24.dp),
+        title = { Text("กำหนดปลายทางและระยะทาง") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("ชื่อปลายทาง (เช่น บางแสน, ชะอำ, น่าน)") },
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = kmText,
+                    onValueChange = { kmText = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("ระยะทางขาไป (กิโลเมตร)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val parsedKm = kmText.toDoubleOrNull() ?: initialKm
+                    onConfirm(name, parsedKm)
+                }
+            ) { Text("คำนวณทริป") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("ยกเลิก") }
+        }
+    )
 }
 
 @Composable
@@ -2247,6 +2996,7 @@ private fun OemBottomCockpitDock(
     onCancelGps: () -> Unit,
     onOpenManualTrip: () -> Unit,
     onOpenAddCharge: () -> Unit,
+    onOpenTripPlanner: () -> Unit,
     onCycleReserve: () -> Unit,
     onOpenEvChargersMap: (() -> Unit)?,
     onOpenHistory: () -> Unit,
@@ -2285,13 +3035,13 @@ private fun OemBottomCockpitDock(
                     modifier = Modifier.weight(1f)
                 )
 
-                // Interactive Page Dots
+                // Interactive Page Dots (6 pages)
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(horizontal = 8.dp)
                 ) {
-                    repeat(5) { idx ->
+                    repeat(6) { idx ->
                         val active = idx == currentPage
                         Box(
                             modifier = Modifier
@@ -2413,6 +3163,14 @@ private fun OemBottomCockpitDock(
                     emphasized = false,
                     palette = palette,
                     onClick = onOpenAddCharge
+                )
+                OemDockActionButton(
+                    icon = Icons.Rounded.Route,
+                    label = "แผนทริป",
+                    accentColor = palette.blue,
+                    emphasized = currentPage == 5,
+                    palette = palette,
+                    onClick = onOpenTripPlanner
                 )
                 OemDockActionButton(
                     icon = Icons.Rounded.Bolt,

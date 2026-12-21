@@ -1,6 +1,8 @@
 package com.j5play.m3u.ev
 
+import java.net.URLEncoder
 import java.util.Calendar
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 /**
@@ -11,6 +13,19 @@ import kotlin.math.roundToInt
 object EvAnalyticsEngine {
 
     private const val DAY_MS = 24L * 60L * 60L * 1000L
+    private const val PETROL_SUV_COST_PER_KM_BAHT = 3.0
+
+    val thaiRoutePresets: List<EvRoutePreset> = listOf(
+        EvRoutePreset("พัทยา", 150.0),
+        EvRoutePreset("หัวหิน", 200.0),
+        EvRoutePreset("เขาใหญ่", 190.0),
+        EvRoutePreset("กาญจนบุรี", 135.0),
+        EvRoutePreset("ระยอง", 185.0),
+        EvRoutePreset("อยุธยา", 80.0),
+        EvRoutePreset("ขอนแก่น", 450.0),
+        EvRoutePreset("เชียงใหม่", 690.0),
+        EvRoutePreset("ภูเก็ต", 840.0)
+    )
 
     fun computeEcoScore(
         hardBrakeCount: Int,
@@ -315,6 +330,175 @@ object EvAnalyticsEngine {
         }
         if (weightedSoc < 0.8 || weightedKm < 1.0) return null
         return (weightedKm / weightedSoc).coerceIn(1.2, 8.5)
+    }
+
+    /**
+     * Plans an out-of-province EV trip using the driver's real learned 30-day efficiency (km per 1% SoC)
+     * plus speed-profile adjustment and customizable reserve buffer. Simulates leg-by-leg battery SoC,
+     * places DC charging stops before dipping below reserve, estimates total charge time & cost,
+     * and computes savings compared to a typical petrol SUV.
+     */
+    fun planTrip(
+        profile: EvVehicleProfile,
+        trips: List<EvTripRecord>,
+        input: EvTripPlanInput,
+        nowMillis: Long = System.currentTimeMillis()
+    ): EvTripPlanResult {
+        val range = computeRangeEstimate(profile, trips, nowMillis)
+        val oneWayKm = input.oneWayDistanceKm.coerceIn(5.0, 3000.0)
+        val totalKm = if (input.roundTrip) oneWayKm * 2.0 else oneWayKm
+        val startSoc = input.startSocPercent.coerceIn(5, 100)
+        val reserve = input.reservePercent.coerceIn(5, 40)
+        val targetStopSoc = input.chargeStopTargetSoc.coerceIn((reserve + 15).coerceAtMost(95), 100)
+        val batteryKwh = profile.batteryCapacityKwh.coerceIn(10.0, 150.0)
+        val homeRate = profile.electricityRateBahtPerKwh.coerceAtLeast(0.0)
+        val publicRate = input.publicChargerRateBahtPerKwh.coerceAtLeast(0.0)
+
+        // Blend learned speed-band efficiency when available for Highway / Express driving
+        val cutoff30d = nowMillis - (30L * DAY_MS)
+        val trips30d = trips.filter { it.endedAtMillis >= cutoff30d }
+        val learnedHighwayBand = when (input.speedProfile) {
+            EvTripSpeedProfile.ECO -> null
+            EvTripSpeedProfile.HIGHWAY -> bandEfficiency(trips30d, EvSpeedBand.BAND_85_95)
+            EvTripSpeedProfile.EXPRESS -> bandEfficiency(trips30d, EvSpeedBand.BAND_95_PLUS)
+        }
+        val effectiveKmPerPct = (learnedHighwayBand ?: (range.learnedKmPerPercent * input.speedProfile.efficiencyMultiplier))
+            .coerceIn(1.2, 8.5)
+
+        val socNeededOneWay = ceil(oneWayKm / effectiveKmPerPct).toInt().coerceAtLeast(1)
+        val socNeededTotal = ceil(totalKm / effectiveKmPerPct).toInt().coerceAtLeast(1)
+        val rawOneWayArrival = startSoc - socNeededOneWay
+        val rawFinalArrival = startSoc - socNeededTotal
+        val canReachOneWay = rawOneWayArrival >= reserve
+        val canCompleteNoCharge = rawFinalArrival >= reserve
+
+        // Simulate leg-by-leg travel & place optimal charge stops before dipping below reserve %
+        val stops = mutableListOf<EvPlannedChargeStop>()
+        var currentKm = 0.0
+        var currentSoc = startSoc.toDouble()
+        var simOneWayArrival: Int? = null
+
+        val maxUsableLegSoc = (targetStopSoc - reserve).coerceAtLeast(15).toDouble()
+        val maxUsableLegKm = maxUsableLegSoc * effectiveKmPerPct
+
+        var guard = 0
+        while (currentKm < totalKm - 0.05 && guard < 15) {
+            guard++
+            val remainingKm = totalKm - currentKm
+            val safeKmOnCurrentBattery = ((currentSoc - reserve).coerceAtLeast(0.0)) * effectiveKmPerPct
+
+            // Check if destination (one-way waypoint) is reached within this driving segment
+            if (simOneWayArrival == null && currentKm + safeKmOnCurrentBattery >= oneWayKm - 0.05) {
+                val distToDest = (oneWayKm - currentKm).coerceAtLeast(0.0)
+                val socAtDest = (currentSoc - (distToDest / effectiveKmPerPct)).roundToInt()
+                simOneWayArrival = socAtDest.coerceIn(0, 100)
+            }
+
+            if (safeKmOnCurrentBattery >= remainingKm - 0.05) {
+                // Reach final destination without needing another charge!
+                currentSoc -= (remainingKm / effectiveKmPerPct)
+                currentKm = totalKm
+                break
+            }
+
+            // Advance until battery reaches the reserve threshold, then charge
+            if (safeKmOnCurrentBattery > 0.5) {
+                currentKm += safeKmOnCurrentBattery
+                currentSoc = reserve.toDouble()
+            }
+
+            val remAfterAdvanceKm = (totalKm - currentKm).coerceAtLeast(0.0)
+            val remSocNeeded = ceil(remAfterAdvanceKm / effectiveKmPerPct).toInt()
+            val arriveSocInt = currentSoc.roundToInt().coerceIn(0, 100)
+
+            // On the last charge stop, only top up what's needed (+5% buffer, min +10% practical stop) up to targetStopSoc
+            val desiredToSoc = if (remAfterAdvanceKm <= maxUsableLegKm) {
+                (reserve + remSocNeeded + 5).coerceIn((arriveSocInt + 10).coerceAtMost(targetStopSoc), targetStopSoc)
+            } else {
+                targetStopSoc
+            }
+
+            val chargeEst = estimateCharge(
+                startSocPercent = arriveSocInt,
+                targetSocPercent = desiredToSoc,
+                batteryCapacityKwh = batteryKwh,
+                chargerPowerKw = input.chargerPowerKw,
+                rateBahtPerKwh = publicRate
+            )
+
+            val legLabel = if (input.roundTrip && currentKm > oneWayKm + 1.0) "ขากลับ" else "ขาไป"
+            stops.add(
+                EvPlannedChargeStop(
+                    stopNumber = stops.size + 1,
+                    legLabel = legLabel,
+                    atDistanceKm = currentKm.roundToInt(),
+                    arrivalSocPercent = arriveSocInt,
+                    chargeToSocPercent = desiredToSoc,
+                    energyKwh = chargeEst.energyKwh,
+                    estimatedMinutes = chargeEst.estimatedMinutes,
+                    estimatedCostBaht = chargeEst.estimatedCostBaht
+                )
+            )
+            currentSoc = desiredToSoc.toDouble()
+        }
+
+        val simFinalArrival = currentSoc.roundToInt().coerceIn(0, 100)
+        val finalOneWayArrival = simOneWayArrival ?: rawOneWayArrival.coerceIn(0, 100)
+
+        val totalEnergyKwh = (socNeededTotal / 100.0) * batteryKwh
+        val publicChargeKwh = stops.sumOf { it.energyKwh }
+        val publicChargeCost = stops.sumOf { it.estimatedCostBaht }
+        val homeBatteryUsedKwh = (totalEnergyKwh - publicChargeKwh).coerceAtLeast(0.0)
+        val totalCostBaht = (homeBatteryUsedKwh * homeRate) + publicChargeCost
+        val costPerKm = if (totalKm > 0.1) totalCostBaht / totalKm else 0.0
+        val petrolCost = totalKm * PETROL_SUV_COST_PER_KM_BAHT
+        val savingsVsGas = (petrolCost - totalCostBaht).coerceAtLeast(0.0)
+        val totalChargeMin = stops.sumOf { it.estimatedMinutes }
+        val drivingMin = ((totalKm / input.speedProfile.assumedAvgKmh) * 60.0).roundToInt().coerceAtLeast(5)
+
+        return EvTripPlanResult(
+            destinationName = input.destinationName.trim().ifBlank { "ปลายทาง" },
+            oneWayDistanceKm = oneWayKm,
+            totalDistanceKm = totalKm,
+            roundTrip = input.roundTrip,
+            speedProfile = input.speedProfile,
+            effectiveKmPerPercent = effectiveKmPerPct,
+            isUsingLearnedData = range.isLearnedFromTrips || learnedHighwayBand != null,
+            startSocPercent = startSoc,
+            reservePercent = reserve,
+            socNeededOneWayPercent = socNeededOneWay,
+            socNeededTotalPercent = socNeededTotal,
+            rawArrivalOneWaySocPercent = rawOneWayArrival,
+            rawArrivalFinalSocPercent = rawFinalArrival,
+            simulatedArrivalOneWaySocPercent = finalOneWayArrival,
+            simulatedFinalSocPercent = simFinalArrival,
+            canReachOneWayWithoutCharge = canReachOneWay,
+            canCompleteWithoutCharge = canCompleteNoCharge,
+            chargeStops = stops,
+            totalChargeMinutes = totalChargeMin,
+            estimatedDrivingMinutes = drivingMin,
+            totalEnergyKwh = totalEnergyKwh,
+            totalElectricityCostBaht = totalCostBaht,
+            costPerKmBaht = costPerKm,
+            estimatedSavingsVsGasBaht = savingsVsGas
+        )
+    }
+
+    fun buildEvChargersMapsUrl(destinationName: String): String {
+        val clean = destinationName.trim()
+        val query = if (clean.isBlank() || clean == "ปลายทาง" || clean == "ทริปของฉัน") {
+            "EV charging station"
+        } else {
+            "EV charging station $clean"
+        }
+        val encoded = URLEncoder.encode(query, "UTF-8")
+        return "https://www.google.com/maps/search/?api=1&query=$encoded"
+    }
+
+    fun buildRouteDirectionsMapsUrl(destinationName: String): String {
+        val clean = destinationName.trim().ifBlank { "EV charging station" }
+        val encoded = URLEncoder.encode(clean, "UTF-8")
+        return "https://www.google.com/maps/dir/?api=1&destination=$encoded&travelmode=driving"
     }
 
     private fun startOfDayMillis(timeMillis: Long): Long {

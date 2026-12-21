@@ -165,3 +165,69 @@ data class EvDashboardSummary(
     val speedZoneShares: List<EvSpeedZoneShare>,
     val latestCharge: EvChargeRecord?
 )
+
+enum class EvTripSpeedProfile(
+    val label: String,
+    val speedRangeLabel: String,
+    val efficiencyMultiplier: Double,
+    val assumedAvgKmh: Double
+) {
+    ECO("ประหยัด", "60-80", 1.00, 72.0),
+    HIGHWAY("ทางหลวง", "90-100", 0.90, 92.0),
+    EXPRESS("ทางด่วน", "110+", 0.80, 110.0)
+}
+
+data class EvRoutePreset(
+    val name: String,
+    val oneWayKm: Double
+)
+
+data class EvTripPlanInput(
+    val destinationName: String = "พัทยา",
+    val oneWayDistanceKm: Double = 150.0,
+    val roundTrip: Boolean = true,
+    val startSocPercent: Int = 80,
+    val reservePercent: Int = 20,
+    val speedProfile: EvTripSpeedProfile = EvTripSpeedProfile.HIGHWAY,
+    val chargerPowerKw: Double = 80.0,
+    val publicChargerRateBahtPerKwh: Double = 7.5,
+    val chargeStopTargetSoc: Int = 80
+)
+
+data class EvPlannedChargeStop(
+    val stopNumber: Int,
+    val legLabel: String,
+    val atDistanceKm: Int,
+    val arrivalSocPercent: Int,
+    val chargeToSocPercent: Int,
+    val energyKwh: Double,
+    val estimatedMinutes: Int,
+    val estimatedCostBaht: Double
+)
+
+data class EvTripPlanResult(
+    val destinationName: String,
+    val oneWayDistanceKm: Double,
+    val totalDistanceKm: Double,
+    val roundTrip: Boolean,
+    val speedProfile: EvTripSpeedProfile,
+    val effectiveKmPerPercent: Double,
+    val isUsingLearnedData: Boolean,
+    val startSocPercent: Int,
+    val reservePercent: Int,
+    val socNeededOneWayPercent: Int,
+    val socNeededTotalPercent: Int,
+    val rawArrivalOneWaySocPercent: Int,
+    val rawArrivalFinalSocPercent: Int,
+    val simulatedArrivalOneWaySocPercent: Int,
+    val simulatedFinalSocPercent: Int,
+    val canReachOneWayWithoutCharge: Boolean,
+    val canCompleteWithoutCharge: Boolean,
+    val chargeStops: List<EvPlannedChargeStop>,
+    val totalChargeMinutes: Int,
+    val estimatedDrivingMinutes: Int,
+    val totalEnergyKwh: Double,
+    val totalElectricityCostBaht: Double,
+    val costPerKmBaht: Double,
+    val estimatedSavingsVsGasBaht: Double
+)

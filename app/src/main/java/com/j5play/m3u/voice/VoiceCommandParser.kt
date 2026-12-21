@@ -16,6 +16,7 @@ sealed interface VoiceAction {
     data object OpenVideoLibrary : VoiceAction
     data object OpenServicesHub : VoiceAction
     data object OpenEvDashboard : VoiceAction
+    data object OpenEvTripPlanner : VoiceAction
     data object OpenEvChargers : VoiceAction
     data object NextChannel : VoiceAction
     data object PreviousChannel : VoiceAction
@@ -89,9 +90,12 @@ object VoiceCommandParser {
             return VoiceAction.SetSleepTimer(minutes.coerceIn(1, 180))
         }
 
-        // 2. EV Charger Finder & EV Smart Dashboard
+        // 2. EV Charger Finder, EV Trip Planner & EV Smart Dashboard
         if (containsAny(cleaned, "สถานีชาร์จ", "ปั๊มชาร์จ", "ที่ชาร์จรถ", "ที่ชาร์จ ev", "ชาร์จรถ", "ev charger", "charging station")) {
             return VoiceAction.OpenEvChargers
+        }
+        if (containsAny(cleaned, "วางแผนทริป", "แผนทริป", "คำนวณทริป", "ทริปต่างจังหวัด", "วางแผนเดินทาง", "trip planner", "plan trip")) {
+            return VoiceAction.OpenEvTripPlanner
         }
         if (containsAny(cleaned, "เปิดหน้า ev", "หน้า ev", "แดชบอร์ด ev", "ดูแบต", "เช็กแบต", "เช็คแบต", "สถานะแบต", "ระยะทางแบต", "ev dashboard", "battery status")) {
             return VoiceAction.OpenEvDashboard
@@ -280,6 +284,7 @@ object VoiceCommandParser {
         VoiceAction.OpenVideoLibrary -> "เปิดคลังวิดีโอ / ทีวี M3U"
         VoiceAction.OpenServicesHub -> "กลับหน้าหลัก Services"
         VoiceAction.OpenEvDashboard -> "เปิด EV Smart Dashboard"
+        VoiceAction.OpenEvTripPlanner -> "เปิดวางแผนทริป EV ต่างจังหวัด"
         VoiceAction.OpenEvChargers -> "ค้นหาสถานีชาร์จ EV ใกล้ฉัน"
         VoiceAction.NextChannel -> "เปลี่ยนไปช่องถัดไป"
         VoiceAction.PreviousChannel -> "กลับไปช่องก่อนหน้า"

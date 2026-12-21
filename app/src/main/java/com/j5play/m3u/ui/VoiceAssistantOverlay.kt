@@ -71,7 +71,7 @@ import com.j5play.m3u.ui.theme.LocalJ5Palette
 private val quickSampleVoiceCommands = listOf(
     "เปิด YouTube",
     "เปิด Viu",
-    "เปิด iQIYI",
+    "วางแผนทริป",
     "หาสถานีชาร์จ",
     "แบ่ง 2 จอ",
     "ลดแสงกลางคืน",

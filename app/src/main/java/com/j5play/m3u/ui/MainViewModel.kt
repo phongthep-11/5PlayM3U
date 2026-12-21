@@ -850,6 +850,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---- EV Smart Dashboard Actions ----
 
+    private val _requestedEvPage = MutableStateFlow<Int?>(null)
+    val requestedEvPage: StateFlow<Int?> = _requestedEvPage.asStateFlow()
+
+    fun requestEvDashboardPage(pageIndex: Int) {
+        _requestedEvPage.value = pageIndex.coerceIn(0, 5)
+    }
+
+    fun clearRequestedEvPage() {
+        _requestedEvPage.value = null
+    }
+
     fun updateEvCurrentSoc(socPercent: Int) {
         val clamped = socPercent.coerceIn(0, 100)
         repository.updateEvProfile { it.copy(currentSocPercent = clamped) }

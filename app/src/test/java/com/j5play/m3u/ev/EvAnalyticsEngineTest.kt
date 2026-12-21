@@ -148,4 +148,102 @@ class EvAnalyticsEngineTest {
         assertEquals(EvSpeedBand.BAND_45_55, EvSpeedBand.forSpeedKmh(50.0))
         assertEquals(EvSpeedBand.BAND_95_PLUS, EvSpeedBand.forSpeedKmh(110.0))
     }
+
+    @Test
+    fun plansShortRoundTripWithoutChargingAndCalculatesSavingsVsPetrol() {
+        // 150 km one-way -> 300 km round-trip at ECO (4.0 km/%) = 75% needed
+        // Start 100%, reserve 20% -> arrives 62%, returns 25% (>= 20%) -> 0 charge stops!
+        val plan = EvAnalyticsEngine.planTrip(
+            profile = defaultProfile,
+            trips = emptyList(),
+            input = EvTripPlanInput(
+                destinationName = "พัทยา",
+                oneWayDistanceKm = 150.0,
+                roundTrip = true,
+                startSocPercent = 100,
+                reservePercent = 20,
+                speedProfile = EvTripSpeedProfile.ECO,
+                chargerPowerKw = 80.0,
+                publicChargerRateBahtPerKwh = 7.5
+            )
+        )
+        assertTrue(plan.canReachOneWayWithoutCharge)
+        assertTrue(plan.canCompleteWithoutCharge)
+        assertEquals(0, plan.chargeStops.size)
+        assertEquals(0, plan.totalChargeMinutes)
+        assertEquals(62, plan.rawArrivalOneWaySocPercent)
+        assertEquals(25, plan.rawArrivalFinalSocPercent)
+        assertTrue(plan.totalElectricityCostBaht in 180.0..240.0)
+        assertTrue(plan.estimatedSavingsVsGasBaht > 500.0)
+    }
+
+    @Test
+    fun plansReturnChargeStopAndMultiStopLongHighwayTripUsingLearnedData() {
+        val now = 1_700_000_000_000L
+        val learnedTrips = listOf(
+            EvTripRecord(
+                endedAtMillis = now - 3_600_000L,
+                distanceKm = 70.0,
+                startSocPercent = 90,
+                endSocPercent = 70,
+                avgSpeedKmh = 90.0,
+                durationSeconds = 2800L,
+                speedBandSeconds = mapOf(EvSpeedBand.BAND_85_95.key to 2800L),
+                speedBandKm = mapOf(EvSpeedBand.BAND_85_95.key to 70.0)
+            )
+        )
+        // Learned 85-95 band = 3.5 km/%. Hua Hin 200 km round-trip = 400 km from 90% start, 20% reserve:
+        // Safe range on 70% usable = 245 km -> reaches Hua Hin easily (arrives ~33%), needs 1 charge stop on return leg!
+        val huaHinPlan = EvAnalyticsEngine.planTrip(
+            profile = defaultProfile,
+            trips = learnedTrips,
+            input = EvTripPlanInput(
+                destinationName = "หัวหิน",
+                oneWayDistanceKm = 200.0,
+                roundTrip = true,
+                startSocPercent = 90,
+                reservePercent = 20,
+                speedProfile = EvTripSpeedProfile.HIGHWAY,
+                chargerPowerKw = 80.0,
+                publicChargerRateBahtPerKwh = 7.5
+            ),
+            nowMillis = now
+        )
+        assertTrue(huaHinPlan.isUsingLearnedData)
+        assertEquals(3.5, huaHinPlan.effectiveKmPerPercent, 0.05)
+        assertTrue(huaHinPlan.canReachOneWayWithoutCharge)
+        assertFalse(huaHinPlan.canCompleteWithoutCharge)
+        assertEquals(1, huaHinPlan.chargeStops.size)
+        assertEquals("ขากลับ", huaHinPlan.chargeStops.first().legLabel)
+        assertTrue(huaHinPlan.totalChargeMinutes > 0)
+        assertTrue(huaHinPlan.simulatedFinalSocPercent >= 20)
+
+        // Long 690 km one-way trip (Chiang Mai) requires multiple stops and finishes safely above reserve
+        val chiangMaiPlan = EvAnalyticsEngine.planTrip(
+            profile = defaultProfile,
+            trips = learnedTrips,
+            input = EvTripPlanInput(
+                destinationName = "เชียงใหม่",
+                oneWayDistanceKm = 690.0,
+                roundTrip = false,
+                startSocPercent = 90,
+                reservePercent = 20,
+                speedProfile = EvTripSpeedProfile.HIGHWAY,
+                chargerPowerKw = 80.0,
+                publicChargerRateBahtPerKwh = 7.5
+            ),
+            nowMillis = now
+        )
+        assertFalse(chiangMaiPlan.canReachOneWayWithoutCharge)
+        assertTrue(chiangMaiPlan.chargeStops.size >= 2)
+        assertTrue(chiangMaiPlan.chargeStops.all { it.legLabel == "ขาไป" })
+        assertTrue(chiangMaiPlan.simulatedFinalSocPercent >= 20)
+
+        // Maps URL builders
+        val chargerUrl = EvAnalyticsEngine.buildEvChargersMapsUrl("หัวหิน")
+        assertTrue(chargerUrl.startsWith("https://www.google.com/maps/search/?api=1&query="))
+        assertTrue(chargerUrl.contains("EV+charging+station"))
+        val dirUrl = EvAnalyticsEngine.buildRouteDirectionsMapsUrl("เชียงใหม่")
+        assertTrue(dirUrl.startsWith("https://www.google.com/maps/dir/?api=1&destination="))
+    }
 }

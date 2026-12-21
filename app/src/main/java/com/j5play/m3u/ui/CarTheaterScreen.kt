@@ -618,6 +618,11 @@ fun CarTheaterScreen(
                     immersiveFullscreen = false
                     activeTab = CarHubTab.EV_DASHBOARD
                 }
+                VoiceAction.OpenEvTripPlanner -> {
+                    immersiveFullscreen = false
+                    activeTab = CarHubTab.EV_DASHBOARD
+                    viewModel.requestEvDashboardPage(5)
+                }
                 VoiceAction.OpenEvChargers -> {
                     openEvChargersInSplitAction()
                 }

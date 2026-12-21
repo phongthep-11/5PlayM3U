@@ -279,6 +279,10 @@ fun J5AppScreen(
                 VoiceAction.OpenEvDashboard -> {
                     selectedTab = AppTab.EV
                 }
+                VoiceAction.OpenEvTripPlanner -> {
+                    selectedTab = AppTab.EV
+                    viewModel.requestEvDashboardPage(5)
+                }
                 VoiceAction.OpenEvChargers -> {
                     viewModel.updateSecondaryWebUrl(EV_CHARGER_MAPS_URL)
                     viewModel.updateSecondaryPaneMode(com.j5play.m3u.data.SecondaryPaneMode.WEB2)
