@@ -76,6 +76,7 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.Search
@@ -349,6 +350,8 @@ private data class PrimaryPaneProps(
     val onFullscreenExitHookChanged: ((() -> Unit)?) -> Unit,
     val onEnterFullscreen: () -> Unit,
     val onOpenEvChargers: () -> Unit,
+    val onOpenPassengerCast: () -> Unit,
+    val passengerCastRunning: Boolean,
     val onOpenAddBookmark: () -> Unit,
     val onBlockedRedirect: (String) -> Unit,
     val onAllowBlockedRedirect: (String) -> Unit,
@@ -423,6 +426,7 @@ fun CarTheaterScreen(
     val webHistory by viewModel.webHistory.collectAsState()
     val continueWatching by viewModel.continueWatching.collectAsState()
     val sleepTimerRemainingSec by viewModel.sleepTimerRemainingSec.collectAsState()
+    val passengerCastState by viewModel.passengerCastState.collectAsState()
     val channels by viewModel.channels.collectAsState()
     val favoriteChannelIds by viewModel.favoriteChannelIds.collectAsState()
     val recentChannelIds by viewModel.recentChannelIds.collectAsState()
@@ -434,6 +438,7 @@ fun CarTheaterScreen(
     var webCinemaRate by remember { mutableFloatStateOf(1.0f) }
     var webCinemaFit by remember { mutableStateOf(WebCinemaFitMode.FIT) }
     var showSleepTimerDialog by remember { mutableStateOf(false) }
+    var showPassengerCastDialog by remember { mutableStateOf(false) }
     var showSearchDialog by remember { mutableStateOf(false) }
     var showSecondarySearchDialog by remember { mutableStateOf(false) }
     var showAddBookmarkDialog by remember { mutableStateOf(false) }
@@ -684,6 +689,9 @@ fun CarTheaterScreen(
         viewModel.carBridge.commands.collect { cmd ->
             when (cmd) {
                 is CarCommand.OpenUrl, CarCommand.ResumeWeb -> activeTab = CarHubTab.BROWSER
+                is CarCommand.OpenSecondaryUrl -> {
+                    openUrlInSecondary(cmd.url, cmd.desktopMode, cmd.titleHint)
+                }
                 is CarCommand.PlayChannel -> {
                     val playingInSecondaryPane = splitEnabledState.value &&
                         secondaryModeState.value == SecondaryPaneMode.M3U_LIBRARY
@@ -815,6 +823,18 @@ fun CarTheaterScreen(
         )
     }
 
+    if (showPassengerCastDialog) {
+        PassengerCastDialog(
+            state = passengerCastState,
+            onStart = { viewModel.startPassengerCast() },
+            onRefreshNetwork = { viewModel.refreshPassengerCastNetwork() },
+            onSelectIp = { viewModel.selectPassengerCastIp(it) },
+            onRegeneratePin = { viewModel.regeneratePassengerCastPin() },
+            onStop = { viewModel.stopPassengerCast() },
+            onDismiss = { showPassengerCastDialog = false }
+        )
+    }
+
     // Preserve both live WebViews and ExoPlayer seamlessly across Split View toggles and Top/Bottom swaps
     val primaryPaneSlot = remember(viewModel, onPickM3uFile, onPickLocalVideo) {
         movableContentOf<PrimaryPaneProps> { p ->
@@ -868,6 +888,8 @@ fun CarTheaterScreen(
                             p.onSelectTab(CarHubTab.VIDEO_LIBRARY)
                         },
                         onOpenEvChargers = p.onOpenEvChargers,
+                        onOpenPassengerCast = p.onOpenPassengerCast,
+                        passengerCastRunning = p.passengerCastRunning,
                         onAddCustomWebsite = p.onOpenAddBookmark,
                         onPlayQuickChannel = { ch ->
                             viewModel.playChannelOnCar(ch)
@@ -1068,6 +1090,8 @@ fun CarTheaterScreen(
         onFullscreenExitHookChanged = { exitHtml5FullscreenCallback = it },
         onEnterFullscreen = { immersiveFullscreen = true },
         onOpenEvChargers = openEvChargersInSplitAction,
+        onOpenPassengerCast = { showPassengerCastDialog = true },
+        passengerCastRunning = passengerCastState.isRunning,
         onOpenAddBookmark = { showAddBookmarkDialog = true },
         onBlockedRedirect = { blocked -> blockedRedirectUrl = blocked },
         onAllowBlockedRedirect = { url ->
@@ -1170,6 +1194,7 @@ fun CarTheaterScreen(
                         splitScreenEnabled = splitEnabled,
                         nightDimmerLevel = nightDimmer,
                         sleepTimerRemainingSec = sleepTimerRemainingSec,
+                        passengerCastRunning = passengerCastState.isRunning,
                         onSelectTab = { tab ->
                             activeTab = tab
                             if (tab == CarHubTab.BROWSER && carState.mode != CarDisplayMode.WEB) {
@@ -1183,6 +1208,7 @@ fun CarTheaterScreen(
                             viewModel.cycleNightDimmerLevel()
                         },
                         onOpenSleepTimer = { showSleepTimerDialog = true },
+                        onOpenPassengerCast = { showPassengerCastDialog = true },
                         onStartVoiceCommand = { voiceController.startVoiceCommand() },
                         onOpenSearch = { showSearchDialog = true },
                         onToggleImmersive = { immersiveFullscreen = true },
@@ -1613,10 +1639,12 @@ private fun CarSegmentedHeaderBar(
     splitScreenEnabled: Boolean,
     nightDimmerLevel: NightDimmerLevel,
     sleepTimerRemainingSec: Long,
+    passengerCastRunning: Boolean,
     onSelectTab: (CarHubTab) -> Unit,
     onToggleSplitScreen: () -> Unit,
     onCycleNightDimmer: () -> Unit,
     onOpenSleepTimer: () -> Unit,
+    onOpenPassengerCast: () -> Unit,
     onStartVoiceCommand: () -> Unit,
     onOpenSearch: () -> Unit,
     onToggleImmersive: () -> Unit,
@@ -1758,6 +1786,14 @@ private fun CarSegmentedHeaderBar(
                             )
                         }
                     }
+                }
+                IconButton(onClick = onOpenPassengerCast, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        Icons.Rounded.QrCode2,
+                        contentDescription = "รีโมทผู้โดยสาร QR",
+                        tint = if (passengerCastRunning) EvEmerald else EvTextSecondary,
+                        modifier = Modifier.size(19.dp)
+                    )
                 }
                 IconButton(onClick = onStartVoiceCommand, modifier = Modifier.size(36.dp)) {
                     Icon(
@@ -2088,6 +2124,8 @@ private fun ServicesHubPanel(
     onResumeBrowser: () -> Unit,
     onOpenVideoLibrary: () -> Unit,
     onOpenEvChargers: () -> Unit,
+    onOpenPassengerCast: () -> Unit,
+    passengerCastRunning: Boolean,
     onAddCustomWebsite: () -> Unit,
     onPlayQuickChannel: (M3uChannel) -> Unit
 ) {
@@ -2383,6 +2421,55 @@ private fun ServicesHubPanel(
                         )
                         Text(
                             text = "เปิดแผนที่สถานีชาร์จบนจอล่างทันทีด้วยตำแหน่ง GPS ปัจจุบัน",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = EvTextSecondary
+                        )
+                    }
+                    Icon(
+                        Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = EvTextSecondary
+                    )
+                }
+            }
+        }
+
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpenPassengerCast() },
+                colors = CardDefaults.cardColors(
+                    containerColor = if (passengerCastRunning) Color(0xFF102A24) else Color(0xFF141C30)
+                ),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Rounded.QrCode2,
+                        contentDescription = null,
+                        tint = if (passengerCastRunning) EvEmerald else EvCyan,
+                        modifier = Modifier.size(28.dp)
+                    )
+                    Spacer(Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (passengerCastRunning) {
+                                "รีโมทผู้โดยสาร (QR Code) — เปิดใช้งานอยู่"
+                            } else {
+                                "รีโมทผู้โดยสารผ่าน QR Code (iPhone / Android)"
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "ให้คนนั่งข้างสแกน QR ส่ง YouTube / ลิงก์หนัง / ช่อง M3U ขึ้นจอรถโดยไม่ต้องลงแอป",
                             style = MaterialTheme.typography.bodySmall,
                             color = EvTextSecondary
                         )
@@ -3162,6 +3249,10 @@ private fun TheaterWebBrowser(
                         }
                     }
                 }
+                is CarCommand.SeekWebVideo -> {
+                    if (!isWebActive) return@collect
+                    wv.evaluateJavascript(WebAdBlocker.cinemaSeekJs(cmd.deltaSeconds), null)
+                }
                 CarCommand.ToggleWebFullscreen -> {
                     if (!isWebActive) return@collect
                     val html5Exit = exitHtml5FsAction
@@ -3652,6 +3743,10 @@ private fun TheaterM3uPlayer(
             when (cmd) {
                 CarCommand.TogglePlayPause -> {
                     if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                }
+                is CarCommand.SeekWebVideo -> {
+                    val target = (exoPlayer.currentPosition + cmd.deltaSeconds * 1000L).coerceAtLeast(0L)
+                    exoPlayer.seekTo(target)
                 }
                 CarCommand.WebReload -> {
                     triggerImmediateReconnect(resetAttempts = true)

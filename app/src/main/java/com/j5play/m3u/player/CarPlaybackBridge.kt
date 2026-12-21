@@ -21,10 +21,16 @@ sealed interface CarCommand {
         val desktopMode: Boolean = false,
         val resumePositionSeconds: Long = 0L
     ) : CarCommand
+    data class OpenSecondaryUrl(
+        val url: String,
+        val desktopMode: Boolean = false,
+        val titleHint: String? = null
+    ) : CarCommand
     data object ResumeWeb : CarCommand
     data class PlayChannel(val channel: M3uChannel) : CarCommand
     data object TogglePlayPause : CarCommand
     data object PauseAllPlayback : CarCommand
+    data class SeekWebVideo(val deltaSeconds: Int) : CarCommand
     data object WebBack : CarCommand
     data object WebForward : CarCommand
     data object WebReload : CarCommand
@@ -169,6 +175,16 @@ class CarPlaybackBridge(private val repository: AppRepository) {
     fun pauseAllPlayback() {
         _state.update { it.copy(isPlaying = false) }
         _commands.tryEmit(CarCommand.PauseAllPlayback)
+    }
+
+    fun seekWebVideo(deltaSeconds: Int) {
+        _commands.tryEmit(CarCommand.SeekWebVideo(deltaSeconds))
+    }
+
+    fun openSecondaryUrl(url: String, desktopMode: Boolean = false, titleHint: String? = null) {
+        val cleanUrl = M3uNetworkFetcher.normalizeUrl(url)
+        repository.updateSettings { it.copy(secondaryWebUrl = cleanUrl) }
+        _commands.tryEmit(CarCommand.OpenSecondaryUrl(cleanUrl, desktopMode, titleHint))
     }
 
     fun webBack() {

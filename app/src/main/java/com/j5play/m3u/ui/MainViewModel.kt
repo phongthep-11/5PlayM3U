@@ -10,6 +10,10 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.j5play.m3u.BuildConfig
 import com.j5play.m3u.J5Application
+import com.j5play.m3u.cast.PassengerCastAction
+import com.j5play.m3u.cast.PassengerCastServer
+import com.j5play.m3u.cast.PassengerCastState
+import com.j5play.m3u.cast.PassengerCastStatusSnapshot
 import com.j5play.m3u.data.AppSettings
 import com.j5play.m3u.data.BookmarkItem
 import com.j5play.m3u.data.CarRuntimeState
@@ -41,6 +45,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -81,6 +86,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _sleepTimerRemainingSec = MutableStateFlow(0L)
     val sleepTimerRemainingSec: StateFlow<Long> = _sleepTimerRemainingSec.asStateFlow()
     private var sleepTimerJob: Job? = null
+
+    private val _passengerCastState = MutableStateFlow(PassengerCastState())
+    val passengerCastState: StateFlow<PassengerCastState> = _passengerCastState.asStateFlow()
+    private var passengerCastServer: PassengerCastServer? = null
 
     init {
         checkForCloudUpdate(silent = true)
@@ -611,6 +620,219 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun showToastMessage(message: String) {
         notify(message)
+    }
+
+    // ---- Passenger Cast (QR Code Local Wi-Fi Web Remote) ----
+
+    fun startPassengerCast() {
+        val existing = passengerCastServer
+        if (existing != null && existing.isRunning) {
+            refreshPassengerCastNetwork()
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val server = PassengerCastServer(
+                statusProvider = { buildPassengerCastSnapshot() },
+                onAction = { action -> handlePassengerCastAction(action) }
+            )
+            val result = server.start()
+            result.onSuccess { port ->
+                passengerCastServer = server
+                val ips = PassengerCastServer.discoverLocalIpv4Addresses()
+                _passengerCastState.value = PassengerCastState(
+                    isRunning = true,
+                    port = port,
+                    pin = server.pin,
+                    availableIps = ips,
+                    selectedIp = ips.firstOrNull(),
+                    errorMessage = if (ips.isEmpty()) {
+                        "ยังไม่พบวง Wi-Fi / Hotspot กรุณาเปิด Hotspot หรือเชื่อม Wi-Fi เดียวกันแล้วกดรีเฟรช"
+                    } else {
+                        null
+                    }
+                )
+            }.onFailure { err ->
+                _passengerCastState.value = PassengerCastState(
+                    isRunning = false,
+                    errorMessage = "เปิดรีโมทผู้โดยสารไม่สำเร็จ: ${err.localizedMessage ?: err.javaClass.simpleName}"
+                )
+            }
+        }
+    }
+
+    fun refreshPassengerCastNetwork() {
+        val server = passengerCastServer
+        if (server == null || !server.isRunning) {
+            startPassengerCast()
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val ips = PassengerCastServer.discoverLocalIpv4Addresses()
+            val prev = _passengerCastState.value
+            val keptSelected = prev.selectedIp?.takeIf { it in ips } ?: ips.firstOrNull()
+            _passengerCastState.value = prev.copy(
+                availableIps = ips,
+                selectedIp = keptSelected,
+                errorMessage = if (ips.isEmpty()) {
+                    "ยังไม่พบวง Wi-Fi / Hotspot กรุณาเปิด Hotspot หรือเชื่อม Wi-Fi เดียวกันแล้วกดรีเฟรช"
+                } else {
+                    null
+                }
+            )
+        }
+    }
+
+    fun selectPassengerCastIp(ip: String) {
+        val prev = _passengerCastState.value
+        if (ip in prev.availableIps) {
+            _passengerCastState.value = prev.copy(selectedIp = ip)
+        }
+    }
+
+    fun regeneratePassengerCastPin() {
+        val server = passengerCastServer ?: return
+        if (!server.isRunning) return
+        val newPin = server.regeneratePin()
+        _passengerCastState.value = _passengerCastState.value.copy(pin = newPin)
+        notify("สุ่มรหัส PIN ใหม่เป็น $newPin แล้ว")
+    }
+
+    fun stopPassengerCast() {
+        passengerCastServer?.stop()
+        passengerCastServer = null
+        _passengerCastState.value = PassengerCastState(isRunning = false)
+        notify("ปิดรีโมทผู้โดยสารแล้ว")
+    }
+
+    private fun buildPassengerCastSnapshot(): PassengerCastStatusSnapshot {
+        val st = carState.value
+        val cfg = settings.value
+        return PassengerCastStatusSnapshot(
+            mode = st.mode.name,
+            title = if (st.mode == com.j5play.m3u.data.CarDisplayMode.M3U_PLAYER) {
+                st.currentChannel?.name ?: "ทีวี M3U"
+            } else {
+                st.currentTitle.ifBlank { st.currentUrl }
+            },
+            url = st.currentUrl,
+            isPlaying = st.isPlaying,
+            splitScreenEnabled = cfg.splitScreenEnabled,
+            nightDimmer = cfg.nightDimmerLevel.name,
+            sleepTimerRemainingSec = sleepTimerRemainingSec.value,
+            channels = channels.value,
+            favoriteChannelIds = favoriteChannelIds.value,
+            continueWatching = continueWatching.value
+        )
+    }
+
+    private fun handlePassengerCastAction(action: PassengerCastAction): String {
+        val summary: String
+        when (action) {
+            is PassengerCastAction.OpenUrl -> {
+                val resolved = WebAdBlocker.resolveUrlOrYouTubeSearch(action.url)
+                val label = action.title ?: action.url.take(40)
+                if (action.secondaryPane) {
+                    summary = "ส่ง \"$label\" ลงจอล่าง (2 จอ)"
+                    viewModelScope.launch(Dispatchers.Main) {
+                        updateSecondaryWebUrl(resolved)
+                        updateSecondaryPaneMode(SecondaryPaneMode.WEB2)
+                        if (!settings.value.splitScreenEnabled) {
+                            updateSplitScreenEnabled(true)
+                        }
+                        carBridge.openSecondaryUrl(resolved, action.desktopMode, action.title)
+                    }
+                } else {
+                    summary = "เปิด \"$label\""
+                    viewModelScope.launch(Dispatchers.Main) {
+                        carBridge.openUrl(
+                            url = resolved,
+                            desktopMode = action.desktopMode || settings.value.defaultDesktopMode,
+                            titleHint = action.title
+                        )
+                    }
+                }
+            }
+            is PassengerCastAction.SearchKaraoke -> {
+                val q = "${action.query.trim()} คาราโอเกะ"
+                summary = "คาราโอเกะ: ${action.query.trim()}"
+                viewModelScope.launch(Dispatchers.Main) {
+                    val url = WebAdBlocker.buildYouTubeSearchUrl(q)
+                    carBridge.openUrl(url, desktopMode = false, titleHint = "คาราโอเกะ: ${action.query.trim()}")
+                }
+            }
+            is PassengerCastAction.PlayChannel -> {
+                val ch = channels.value.firstOrNull { it.id == action.channelId }
+                if (ch == null) {
+                    return "ไม่พบช่องทีวีที่เลือก"
+                }
+                summary = "เปิดช่อง ${ch.name}"
+                viewModelScope.launch(Dispatchers.Main) {
+                    carBridge.playChannel(ch)
+                }
+            }
+            is PassengerCastAction.ResumeContinueWatching -> {
+                val item = continueWatching.value.firstOrNull { it.id == action.itemId }
+                if (item == null) {
+                    return "ไม่พบรายการที่บันทึกไว้"
+                }
+                summary = "ดูต่อ \"${item.title}\""
+                viewModelScope.launch(Dispatchers.Main) {
+                    resumeContinueWatching(item)
+                }
+            }
+            is PassengerCastAction.Control -> {
+                summary = when (action.command) {
+                    "play_pause" -> "เล่น/หยุด"
+                    "pause_all" -> "หยุดเล่นทั้งหมด"
+                    "seek_back" -> "ย้อนกลับ 10 วิ"
+                    "seek_fwd" -> "ข้ามไปข้างหน้า 10 วิ"
+                    "prev_channel" -> "ช่องก่อนหน้า"
+                    "next_channel" -> "ช่องถัดไป"
+                    "back" -> "ย้อนกลับหน้าเว็บ"
+                    "forward" -> "หน้าถัดไป"
+                    "reload" -> "รีโหลด"
+                    "home" -> "กลับหน้าแรก"
+                    "fullscreen" -> "สลับเต็มจอ"
+                    "split_toggle" -> "สลับโหมด 2 จอ"
+                    "dimmer_cycle" -> "เปลี่ยนระดับลดแสงกลางคืน"
+                    "sleep_timer" -> if (action.minutes > 0) "ตั้งเวลาปิด ${action.minutes} นาที" else "ปิดตั้งเวลา"
+                    else -> action.command
+                }
+                viewModelScope.launch(Dispatchers.Main) {
+                    when (action.command) {
+                        "play_pause" -> carBridge.togglePlayPause()
+                        "pause_all" -> carBridge.pauseAllPlayback()
+                        "seek_back" -> carBridge.seekWebVideo(-10)
+                        "seek_fwd" -> carBridge.seekWebVideo(+10)
+                        "prev_channel" -> carBridge.playPreviousChannel()
+                        "next_channel" -> carBridge.playNextChannel()
+                        "back" -> carBridge.webBack()
+                        "forward" -> carBridge.webForward()
+                        "reload" -> carBridge.webReload()
+                        "home" -> carBridge.webHome()
+                        "fullscreen" -> carBridge.toggleWebFullscreen()
+                        "split_toggle" -> updateSplitScreenEnabled(!settings.value.splitScreenEnabled)
+                        "dimmer_cycle" -> cycleNightDimmerLevel()
+                        "sleep_timer" -> setSleepTimerMinutes(action.minutes)
+                    }
+                }
+            }
+        }
+
+        _passengerCastState.update { prev ->
+            prev.copy(
+                lastClientAction = summary,
+                actionCount = prev.actionCount + 1
+            )
+        }
+        notify("📱 ผู้โดยสาร: $summary")
+        return "ส่งขึ้นจอรถแล้ว: $summary"
+    }
+
+    override fun onCleared() {
+        passengerCastServer?.stop()
+        passengerCastServer = null
+        super.onCleared()
     }
 
     private fun resolveDisplayName(uri: Uri): String? {

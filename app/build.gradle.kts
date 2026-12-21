@@ -33,9 +33,9 @@ val hasReleaseKeystore = !signingStorePath.isNullOrBlank() &&
     !signingKeyPassword.isNullOrBlank()
 
 val resolvedVersionName: String =
-    (project.findProperty("appVersionName") as? String)?.takeIf { it.isNotBlank() } ?: "2.7.0"
+    (project.findProperty("appVersionName") as? String)?.takeIf { it.isNotBlank() } ?: "2.8.0"
 val resolvedVersionCode: Int =
-    (project.findProperty("appVersionCode") as? String)?.toIntOrNull() ?: 20700
+    (project.findProperty("appVersionCode") as? String)?.toIntOrNull() ?: 20800
 
 android {
     namespace = "com.j5play.m3u"
@@ -121,6 +121,7 @@ dependencies {
     implementation(libs.androidx.media3.datasource)
 
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.zxing.core)
 
     testImplementation(libs.junit)
     testImplementation(libs.org.json)

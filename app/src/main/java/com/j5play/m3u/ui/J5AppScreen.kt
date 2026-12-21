@@ -70,6 +70,7 @@ import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Security
@@ -127,6 +128,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.j5play.m3u.car.AndroidAutoDiagnostics
+import com.j5play.m3u.cast.PassengerCastState
 import com.j5play.m3u.data.AppSettings
 import com.j5play.m3u.data.BookmarkItem
 import com.j5play.m3u.data.CarDisplayMode
@@ -222,6 +224,7 @@ fun J5AppScreen(
     val webHistory by viewModel.webHistory.collectAsState()
     val continueWatching by viewModel.continueWatching.collectAsState()
     val sleepTimerRemainingSec by viewModel.sleepTimerRemainingSec.collectAsState()
+    val passengerCastState by viewModel.passengerCastState.collectAsState()
     val playlists by viewModel.playlists.collectAsState()
     val channels by viewModel.channels.collectAsState()
     val favoriteChannelIds by viewModel.favoriteChannelIds.collectAsState()
@@ -235,6 +238,7 @@ fun J5AppScreen(
 
     var selectedTab by remember { mutableStateOf(AppTab.HOME) }
     var showUpdateDialogFor by remember { mutableStateOf<ReleaseUpdateInfo?>(null) }
+    var showPassengerCastDialog by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     val voiceController = rememberVoiceAssistantController(
@@ -316,6 +320,18 @@ fun J5AppScreen(
                 viewModel.downloadAndInstallUpdate(releaseInfo)
             },
             onDismiss = { showUpdateDialogFor = null }
+        )
+    }
+
+    if (showPassengerCastDialog) {
+        PassengerCastDialog(
+            state = passengerCastState,
+            onStart = { viewModel.startPassengerCast() },
+            onRefreshNetwork = { viewModel.refreshPassengerCastNetwork() },
+            onSelectIp = { viewModel.selectPassengerCastIp(it) },
+            onRegeneratePin = { viewModel.regeneratePassengerCastPin() },
+            onStop = { viewModel.stopPassengerCast() },
+            onDismiss = { showPassengerCastDialog = false }
         )
     }
 
@@ -470,6 +486,8 @@ fun J5AppScreen(
                     AppTab.REMOTE -> CarRemoteTab(
                         carState = carState,
                         splitScreenEnabled = settings.splitScreenEnabled,
+                        passengerCastState = passengerCastState,
+                        onOpenPassengerCast = { showPassengerCastDialog = true },
                         onOpenTheater = {
                             val target = if (carState.mode == CarDisplayMode.M3U_PLAYER) {
                                 CarHubTab.VIDEO_LIBRARY
@@ -1501,6 +1519,8 @@ private fun ImportActionTile(
 private fun CarRemoteTab(
     carState: CarRuntimeState,
     splitScreenEnabled: Boolean,
+    passengerCastState: PassengerCastState,
+    onOpenPassengerCast: () -> Unit,
     onOpenTheater: () -> Unit,
     onToggleSplitScreen: () -> Unit,
     onSwitchWeb: () -> Unit,
@@ -1690,6 +1710,51 @@ private fun CarRemoteTab(
             labelProvider = { if (it == CarDisplayMode.WEB) "YouTube / เว็บ" else "ทีวี M3U" },
             onSelect = { if (it == CarDisplayMode.WEB) onSwitchWeb() else onSwitchM3u() }
         )
+
+        // Passenger Cast QR Remote Card
+        GlassCard(
+            contentPadding = 14.dp,
+            cornerRadius = 20.dp,
+            borderColor = if (passengerCastState.isRunning) EvEmerald.copy(alpha = 0.45f) else EvBorderSubtle,
+            onClick = onOpenPassengerCast
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconWell(
+                    icon = Icons.Rounded.QrCode2,
+                    tint = if (passengerCastState.isRunning) EvEmerald else EvCyan,
+                    size = 42.dp,
+                    iconSize = 22.dp
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "รีโมทผู้โดยสารผ่าน QR Code",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = EvTextPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = if (passengerCastState.isRunning) {
+                            "เปิดอยู่ • PIN ${passengerCastState.pin} • แตะเพื่อแสดง QR Code"
+                        } else {
+                            "ให้คนนั่งข้าง (iPhone / Android) สแกน QR ส่งคลิปหรือเปลี่ยนช่องขึ้นจอรถ"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (passengerCastState.isRunning) EvEmerald else EvTextSecondary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Icon(
+                    Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = EvTextMuted
+                )
+            }
+        }
 
         // Quick Controls Grid
         GlassCard(contentPadding = 14.dp, cornerRadius = 20.dp) {
