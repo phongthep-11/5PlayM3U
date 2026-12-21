@@ -15,6 +15,7 @@ sealed interface VoiceAction {
     data class PlayChannel(val channel: M3uChannel) : VoiceAction
     data object OpenVideoLibrary : VoiceAction
     data object OpenServicesHub : VoiceAction
+    data object OpenEvDashboard : VoiceAction
     data object OpenEvChargers : VoiceAction
     data object NextChannel : VoiceAction
     data object PreviousChannel : VoiceAction
@@ -88,9 +89,12 @@ object VoiceCommandParser {
             return VoiceAction.SetSleepTimer(minutes.coerceIn(1, 180))
         }
 
-        // 2. EV Charger Finder
+        // 2. EV Charger Finder & EV Smart Dashboard
         if (containsAny(cleaned, "สถานีชาร์จ", "ปั๊มชาร์จ", "ที่ชาร์จรถ", "ที่ชาร์จ ev", "ชาร์จรถ", "ev charger", "charging station")) {
             return VoiceAction.OpenEvChargers
+        }
+        if (containsAny(cleaned, "เปิดหน้า ev", "หน้า ev", "แดชบอร์ด ev", "ดูแบต", "เช็กแบต", "เช็คแบต", "สถานะแบต", "ระยะทางแบต", "ev dashboard", "battery status")) {
+            return VoiceAction.OpenEvDashboard
         }
 
         // 3. Dual Split View
@@ -275,6 +279,7 @@ object VoiceCommandParser {
         is VoiceAction.PlayChannel -> "เปิดช่อง ${action.channel.name}"
         VoiceAction.OpenVideoLibrary -> "เปิดคลังวิดีโอ / ทีวี M3U"
         VoiceAction.OpenServicesHub -> "กลับหน้าหลัก Services"
+        VoiceAction.OpenEvDashboard -> "เปิด EV Smart Dashboard"
         VoiceAction.OpenEvChargers -> "ค้นหาสถานีชาร์จ EV ใกล้ฉัน"
         VoiceAction.NextChannel -> "เปลี่ยนไปช่องถัดไป"
         VoiceAction.PreviousChannel -> "กลับไปช่องก่อนหน้า"

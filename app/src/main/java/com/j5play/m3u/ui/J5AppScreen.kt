@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.CleaningServices
@@ -174,6 +175,7 @@ import com.j5play.m3u.voice.VoiceCommandParser
 private enum class AppTab(val label: String, val icon: ImageVector) {
     HOME("หน้าหลัก", Icons.Rounded.Home),
     LIBRARY("คลังสื่อ", Icons.Rounded.VideoLibrary),
+    EV("EV", Icons.Rounded.Bolt),
     REMOTE("รีโมท", Icons.Rounded.Gamepad),
     SETTINGS("ตั้งค่า", Icons.Rounded.Settings)
 }
@@ -270,6 +272,9 @@ fun J5AppScreen(
                 }
                 VoiceAction.OpenServicesHub -> {
                     onEnterTheaterMode(CarHubTab.SERVICES)
+                }
+                VoiceAction.OpenEvDashboard -> {
+                    selectedTab = AppTab.EV
                 }
                 VoiceAction.OpenEvChargers -> {
                     viewModel.updateSecondaryWebUrl(EV_CHARGER_MAPS_URL)
@@ -481,6 +486,17 @@ fun J5AppScreen(
                             onEnterTheaterMode(CarHubTab.VIDEO_LIBRARY)
                         },
                         onDeleteLocalVideo = { viewModel.deleteLocalVideo(it) }
+                    )
+
+                    AppTab.EV -> EvDashboardScreen(
+                        viewModel = viewModel,
+                        onRequestLocationPermission = onRequestLocationPermission,
+                        onOpenEvChargersMap = {
+                            viewModel.updateSecondaryWebUrl(EV_CHARGER_MAPS_URL)
+                            viewModel.updateSecondaryPaneMode(com.j5play.m3u.data.SecondaryPaneMode.WEB2)
+                            viewModel.updateSplitScreenEnabled(true)
+                            onEnterTheaterMode(CarHubTab.BROWSER)
+                        }
                     )
 
                     AppTab.REMOTE -> CarRemoteTab(

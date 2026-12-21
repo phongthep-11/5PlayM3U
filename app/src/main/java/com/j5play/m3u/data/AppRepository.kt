@@ -2,6 +2,9 @@ package com.j5play.m3u.data
 
 import android.content.Context
 import android.util.Log
+import com.j5play.m3u.ev.EvChargeRecord
+import com.j5play.m3u.ev.EvTripRecord
+import com.j5play.m3u.ev.EvVehicleProfile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -25,6 +28,9 @@ class AppRepository(context: Context) {
     private val continueWatchingFile = File(storageDir, "continue_watching.json")
     private val localVideosFile = File(storageDir, "local_videos.json")
     private val settingsFile = File(storageDir, "settings.json")
+    private val evProfileFile = File(storageDir, "ev_profile.json")
+    private val evTripsFile = File(storageDir, "ev_trips.json")
+    private val evChargesFile = File(storageDir, "ev_charges.json")
 
     private val lock = Any()
     private val ioExecutor = Executors.newSingleThreadExecutor { runnable ->
@@ -57,6 +63,15 @@ class AppRepository(context: Context) {
 
     private val _settings = MutableStateFlow(AppSettings())
     val settings: StateFlow<AppSettings> = _settings.asStateFlow()
+
+    private val _evProfile = MutableStateFlow(EvVehicleProfile())
+    val evProfile: StateFlow<EvVehicleProfile> = _evProfile.asStateFlow()
+
+    private val _evTrips = MutableStateFlow<List<EvTripRecord>>(emptyList())
+    val evTrips: StateFlow<List<EvTripRecord>> = _evTrips.asStateFlow()
+
+    private val _evCharges = MutableStateFlow<List<EvChargeRecord>>(emptyList())
+    val evCharges: StateFlow<List<EvChargeRecord>> = _evCharges.asStateFlow()
 
     init {
         loadAll()
@@ -93,6 +108,9 @@ class AppRepository(context: Context) {
             _localVideos.value = readLocalVideos()
             _webHistory.value = readHistory()
             _settings.value = readSettings()
+            _evProfile.value = readEvProfile()
+            _evTrips.value = readEvTrips()
+            _evCharges.value = readEvCharges()
         }
     }
 
@@ -227,6 +245,77 @@ class AppRepository(context: Context) {
             _continueWatching.value = emptyList()
         }
         persistContinueWatchingAsync(emptyList())
+    }
+
+    // ---- EV Smart Dashboard Telemetry ----
+
+    fun updateEvProfile(transform: (EvVehicleProfile) -> EvVehicleProfile) {
+        val updated = synchronized(lock) {
+            val next = transform(_evProfile.value).let { p ->
+                p.copy(
+                    vehicleName = p.vehicleName.trim().ifBlank { "JAECOO 5 EV" },
+                    batteryCapacityKwh = p.batteryCapacityKwh.coerceIn(15.0, 150.0),
+                    reservePercent = p.reservePercent.coerceIn(0, 40),
+                    electricityRateBahtPerKwh = p.electricityRateBahtPerKwh.coerceIn(0.5, 25.0),
+                    currentSocPercent = p.currentSocPercent.coerceIn(0, 100),
+                    baselineKmPerPercent = p.baselineKmPerPercent.coerceIn(1.5, 8.0)
+                )
+            }
+            _evProfile.value = next
+            next
+        }
+        ioExecutor.execute {
+            runCatching { writeEvProfile(updated) }
+                .onFailure { Log.w(TAG, "Failed to persist EV profile", it) }
+        }
+    }
+
+    fun addEvTrip(trip: EvTripRecord) {
+        val updated = synchronized(lock) {
+            val next = (listOf(trip) + _evTrips.value).take(MAX_EV_TRIPS)
+            _evTrips.value = next
+            next
+        }
+        ioExecutor.execute {
+            runCatching { writeEvTrips(updated) }
+                .onFailure { Log.w(TAG, "Failed to persist EV trips", it) }
+        }
+    }
+
+    fun deleteEvTrip(id: String) {
+        val updated = synchronized(lock) {
+            val next = _evTrips.value.filterNot { it.id == id }
+            _evTrips.value = next
+            next
+        }
+        ioExecutor.execute {
+            runCatching { writeEvTrips(updated) }
+                .onFailure { Log.w(TAG, "Failed to persist EV trips", it) }
+        }
+    }
+
+    fun addEvCharge(record: EvChargeRecord) {
+        val updated = synchronized(lock) {
+            val next = (listOf(record) + _evCharges.value).take(MAX_EV_CHARGES)
+            _evCharges.value = next
+            next
+        }
+        ioExecutor.execute {
+            runCatching { writeEvCharges(updated) }
+                .onFailure { Log.w(TAG, "Failed to persist EV charges", it) }
+        }
+    }
+
+    fun deleteEvCharge(id: String) {
+        val updated = synchronized(lock) {
+            val next = _evCharges.value.filterNot { it.id == id }
+            _evCharges.value = next
+            next
+        }
+        ioExecutor.execute {
+            runCatching { writeEvCharges(updated) }
+                .onFailure { Log.w(TAG, "Failed to persist EV charges", it) }
+        }
     }
 
     // ---- Local Video Library ----
@@ -1014,11 +1103,156 @@ class AppRepository(context: Context) {
         writeTextAtomic(continueWatchingFile, arr.toString())
     }
 
+    private fun readEvProfile(): EvVehicleProfile {
+        if (!evProfileFile.exists()) return EvVehicleProfile()
+        return try {
+            val obj = JSONObject(evProfileFile.readText())
+            EvVehicleProfile(
+                vehicleName = obj.optString("vehicleName", "JAECOO 5 EV").ifBlank { "JAECOO 5 EV" },
+                batteryCapacityKwh = obj.optDouble("batteryCapacityKwh", 60.9).coerceIn(15.0, 150.0),
+                reservePercent = obj.optInt("reservePercent", 20).coerceIn(0, 40),
+                electricityRateBahtPerKwh = obj.optDouble("electricityRateBahtPerKwh", 4.5).coerceIn(0.5, 25.0),
+                currentSocPercent = obj.optInt("currentSocPercent", 80).coerceIn(0, 100),
+                baselineKmPerPercent = obj.optDouble("baselineKmPerPercent", 4.0).coerceIn(1.5, 8.0)
+            )
+        } catch (_: Exception) {
+            EvVehicleProfile()
+        }
+    }
+
+    private fun writeEvProfile(p: EvVehicleProfile) {
+        val obj = JSONObject().apply {
+            put("vehicleName", p.vehicleName)
+            put("batteryCapacityKwh", p.batteryCapacityKwh)
+            put("reservePercent", p.reservePercent)
+            put("electricityRateBahtPerKwh", p.electricityRateBahtPerKwh)
+            put("currentSocPercent", p.currentSocPercent)
+            put("baselineKmPerPercent", p.baselineKmPerPercent)
+        }
+        writeTextAtomic(evProfileFile, obj.toString())
+    }
+
+    private fun readEvTrips(): List<EvTripRecord> {
+        if (!evTripsFile.exists()) return emptyList()
+        return try {
+            val arr = JSONArray(evTripsFile.readText())
+            (0 until arr.length()).map { idx ->
+                val obj = arr.getJSONObject(idx)
+                val secMap = LinkedHashMap<String, Long>()
+                obj.optJSONObject("speedBandSeconds")?.let { sb ->
+                    val keys = sb.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        secMap[k] = sb.optLong(k, 0L).coerceAtLeast(0L)
+                    }
+                }
+                val kmMap = LinkedHashMap<String, Double>()
+                obj.optJSONObject("speedBandKm")?.let { sb ->
+                    val keys = sb.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        kmMap[k] = sb.optDouble(k, 0.0).coerceAtLeast(0.0)
+                    }
+                }
+                EvTripRecord(
+                    id = obj.optString("id", UUID.randomUUID().toString()),
+                    startedAtMillis = obj.optLong("startedAtMillis", System.currentTimeMillis()),
+                    endedAtMillis = obj.optLong("endedAtMillis", System.currentTimeMillis()),
+                    distanceKm = obj.optDouble("distanceKm", 0.0).coerceAtLeast(0.0),
+                    startSocPercent = obj.optInt("startSocPercent", 80).coerceIn(0, 100),
+                    endSocPercent = obj.optInt("endSocPercent", 80).coerceIn(0, 100),
+                    avgSpeedKmh = obj.optDouble("avgSpeedKmh", 0.0).coerceAtLeast(0.0),
+                    maxSpeedKmh = obj.optDouble("maxSpeedKmh", 0.0).coerceAtLeast(0.0),
+                    durationSeconds = obj.optLong("durationSeconds", 0L).coerceAtLeast(0L),
+                    hardBrakeCount = obj.optInt("hardBrakeCount", 0).coerceAtLeast(0),
+                    hardAccelCount = obj.optInt("hardAccelCount", 0).coerceAtLeast(0),
+                    ecoScore = obj.optInt("ecoScore", 92).coerceIn(40, 100),
+                    speedBandSeconds = secMap,
+                    speedBandKm = kmMap,
+                    costBaht = obj.optDouble("costBaht", 0.0).coerceAtLeast(0.0)
+                )
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun writeEvTrips(items: List<EvTripRecord>) {
+        val arr = JSONArray()
+        items.forEach { t ->
+            val secObj = JSONObject().apply { t.speedBandSeconds.forEach { (k, v) -> put(k, v) } }
+            val kmObj = JSONObject().apply { t.speedBandKm.forEach { (k, v) -> put(k, v) } }
+            arr.put(
+                JSONObject().apply {
+                    put("id", t.id)
+                    put("startedAtMillis", t.startedAtMillis)
+                    put("endedAtMillis", t.endedAtMillis)
+                    put("distanceKm", t.distanceKm)
+                    put("startSocPercent", t.startSocPercent)
+                    put("endSocPercent", t.endSocPercent)
+                    put("avgSpeedKmh", t.avgSpeedKmh)
+                    put("maxSpeedKmh", t.maxSpeedKmh)
+                    put("durationSeconds", t.durationSeconds)
+                    put("hardBrakeCount", t.hardBrakeCount)
+                    put("hardAccelCount", t.hardAccelCount)
+                    put("ecoScore", t.ecoScore)
+                    put("speedBandSeconds", secObj)
+                    put("speedBandKm", kmObj)
+                    put("costBaht", t.costBaht)
+                }
+            )
+        }
+        writeTextAtomic(evTripsFile, arr.toString())
+    }
+
+    private fun readEvCharges(): List<EvChargeRecord> {
+        if (!evChargesFile.exists()) return emptyList()
+        return try {
+            val arr = JSONArray(evChargesFile.readText())
+            (0 until arr.length()).map { idx ->
+                val obj = arr.getJSONObject(idx)
+                EvChargeRecord(
+                    id = obj.optString("id", UUID.randomUUID().toString()),
+                    timestampMillis = obj.optLong("timestampMillis", System.currentTimeMillis()),
+                    stationName = obj.optString("stationName", "ชาร์จ EV"),
+                    startSocPercent = obj.optInt("startSocPercent", 20).coerceIn(0, 100),
+                    endSocPercent = obj.optInt("endSocPercent", 80).coerceIn(0, 100),
+                    energyKwh = obj.optDouble("energyKwh", 0.0).coerceAtLeast(0.0),
+                    costBaht = obj.optDouble("costBaht", 0.0).coerceAtLeast(0.0),
+                    rateBahtPerKwh = obj.optDouble("rateBahtPerKwh", 4.5).coerceAtLeast(0.0)
+                )
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun writeEvCharges(items: List<EvChargeRecord>) {
+        val arr = JSONArray()
+        items.forEach { c ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", c.id)
+                    put("timestampMillis", c.timestampMillis)
+                    put("stationName", c.stationName)
+                    put("startSocPercent", c.startSocPercent)
+                    put("endSocPercent", c.endSocPercent)
+                    put("energyKwh", c.energyKwh)
+                    put("costBaht", c.costBaht)
+                    put("rateBahtPerKwh", c.rateBahtPerKwh)
+                }
+            )
+        }
+        writeTextAtomic(evChargesFile, arr.toString())
+    }
+
     companion object {
         private const val TAG = "J5AppRepository"
         private const val MAX_HISTORY_ITEMS = 50
         private const val MAX_RECENT_CHANNELS = 15
         private const val MAX_CONTINUE_WATCHING = 20
+        private const val MAX_EV_TRIPS = 500
+        private const val MAX_EV_CHARGES = 200
 
         internal fun normalizeHistoryKey(url: String): String {
             return url.trim().trimEnd('/').lowercase()

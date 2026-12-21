@@ -189,7 +189,8 @@ import kotlinx.coroutines.launch
 enum class CarHubTab(val title: String) {
     SERVICES("Services"),
     VIDEO_LIBRARY("Video Library"),
-    BROWSER("Browser")
+    BROWSER("Browser"),
+    EV_DASHBOARD("EV")
 }
 
 private data class StreamingServiceTile(
@@ -608,6 +609,10 @@ fun CarTheaterScreen(
                     immersiveFullscreen = false
                     activeTab = CarHubTab.SERVICES
                 }
+                VoiceAction.OpenEvDashboard -> {
+                    immersiveFullscreen = false
+                    activeTab = CarHubTab.EV_DASHBOARD
+                }
                 VoiceAction.OpenEvChargers -> {
                     openEvChargersInSplitAction()
                 }
@@ -920,6 +925,14 @@ fun CarTheaterScreen(
                         onPlayLocalVideo = { viewModel.playLocalVideo(it) },
                         onDeleteLocalVideo = { viewModel.deleteLocalVideo(it) },
                         onEnterFullscreen = p.onEnterFullscreen
+                    )
+                }
+
+                if (p.activeTab == CarHubTab.EV_DASHBOARD) {
+                    EvDashboardScreen(
+                        viewModel = viewModel,
+                        onRequestLocationPermission = p.onRequestLocationPermission,
+                        onOpenEvChargersMap = p.onOpenEvChargers
                     )
                 }
 

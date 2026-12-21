@@ -29,6 +29,13 @@ import com.j5play.m3u.data.SecondaryPaneMode
 import com.j5play.m3u.data.SplitLayoutMath
 import com.j5play.m3u.data.SplitPaneRatio
 import com.j5play.m3u.data.WebHistoryItem
+import com.j5play.m3u.ev.EvAnalyticsEngine
+import com.j5play.m3u.ev.EvChargeRecord
+import com.j5play.m3u.ev.EvGpsTripTracker
+import com.j5play.m3u.ev.EvSpeedBand
+import com.j5play.m3u.ev.EvTripRecord
+import com.j5play.m3u.ev.EvVehicleProfile
+import com.j5play.m3u.ev.LiveEvTripState
 import com.j5play.m3u.ui.components.ChannelLogoLoader
 import com.j5play.m3u.updater.AppUpdateManager
 import com.j5play.m3u.updater.ReleaseUpdateInfo
@@ -70,6 +77,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val localVideos: StateFlow<List<LocalVideoItem>> = repository.localVideos
     val settings: StateFlow<AppSettings> = repository.settings
     val carState: StateFlow<CarRuntimeState> = carBridge.state
+    val evProfile: StateFlow<EvVehicleProfile> = repository.evProfile
+    val evTrips: StateFlow<List<EvTripRecord>> = repository.evTrips
+    val evCharges: StateFlow<List<EvChargeRecord>> = repository.evCharges
+    private val gpsTripTracker = EvGpsTripTracker(application)
+    val liveEvTrip: StateFlow<LiveEvTripState> = gpsTripTracker.state
 
     private val _isBusy = MutableStateFlow(false)
     val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
@@ -830,9 +842,140 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        gpsTripTracker.cancel()
         passengerCastServer?.stop()
         passengerCastServer = null
         super.onCleared()
+    }
+
+    // ---- EV Smart Dashboard Actions ----
+
+    fun updateEvCurrentSoc(socPercent: Int) {
+        val clamped = socPercent.coerceIn(0, 100)
+        repository.updateEvProfile { it.copy(currentSocPercent = clamped) }
+    }
+
+    fun updateEvReservePercent(reservePercent: Int) {
+        val clamped = reservePercent.coerceIn(0, 40)
+        repository.updateEvProfile { it.copy(reservePercent = clamped) }
+        notify("ตั้งแบตสำรองเป็น $clamped% แล้ว")
+    }
+
+    fun updateEvVehicleSettings(
+        vehicleName: String,
+        batteryCapacityKwh: Double,
+        electricityRateBahtPerKwh: Double,
+        reservePercent: Int,
+        baselineKmPerPercent: Double
+    ) {
+        repository.updateEvProfile {
+            it.copy(
+                vehicleName = vehicleName,
+                batteryCapacityKwh = batteryCapacityKwh,
+                electricityRateBahtPerKwh = electricityRateBahtPerKwh,
+                reservePercent = reservePercent,
+                baselineKmPerPercent = baselineKmPerPercent
+            )
+        }
+        notify("บันทึกข้อมูลรถ EV แล้ว")
+    }
+
+    fun startEvGpsTrip(startSocPercent: Int = evProfile.value.currentSocPercent) {
+        repository.updateEvProfile { it.copy(currentSocPercent = startSocPercent.coerceIn(0, 100)) }
+        val started = gpsTripTracker.start(startSocPercent)
+        notify(
+            if (started) "เริ่มจับทริปด้วย GPS แล้ว (แบตเริ่มต้น $startSocPercent%)"
+            else "เปิด GPS ไม่สำเร็จ กรุณาตรวจสอบสิทธิ์ตำแหน่ง (Location)"
+        )
+    }
+
+    fun finishEvGpsTrip(endSocPercent: Int) {
+        val profile = evProfile.value
+        val record = gpsTripTracker.finishAndBuildTrip(endSocPercent, profile)
+        repository.updateEvProfile { it.copy(currentSocPercent = endSocPercent.coerceIn(0, 100)) }
+        if (record != null) {
+            repository.addEvTrip(record)
+            notify("บันทึกทริป ${"%.1f".format(record.distanceKm)} กม. (ใช้แบต ${record.socUsedPercent}% • Eco ${record.ecoScore}) แล้ว")
+        }
+    }
+
+    fun cancelEvGpsTrip() {
+        gpsTripTracker.cancel()
+        notify("ยกเลิกการจับทริป GPS แล้ว")
+    }
+
+    fun addManualEvTrip(
+        distanceKm: Double,
+        startSocPercent: Int,
+        endSocPercent: Int,
+        avgSpeedKmh: Double,
+        durationMinutes: Int
+    ) {
+        if (distanceKm <= 0.1) {
+            notify("กรุณากรอกระยะทางมากกว่า 0 กม.")
+            return
+        }
+        val profile = evProfile.value
+        val sSoc = startSocPercent.coerceIn(0, 100)
+        val eSoc = endSocPercent.coerceIn(0, sSoc)
+        val socUsed = (sSoc - eSoc).coerceAtLeast(0)
+        val durSec = (durationMinutes.coerceAtLeast(1) * 60L)
+        val speed = if (avgSpeedKmh > 1.0) avgSpeedKmh else (distanceKm / (durSec / 3600.0)).coerceIn(5.0, 160.0)
+        val bandKey = EvSpeedBand.forSpeedKmh(speed).key
+        val now = System.currentTimeMillis()
+        val trip = EvTripRecord(
+            startedAtMillis = now - (durSec * 1000L),
+            endedAtMillis = now,
+            distanceKm = distanceKm,
+            startSocPercent = sSoc,
+            endSocPercent = eSoc,
+            avgSpeedKmh = speed,
+            maxSpeedKmh = (speed * 1.15).coerceAtMost(160.0),
+            durationSeconds = durSec,
+            ecoScore = EvAnalyticsEngine.computeEcoScore(0, 0, mapOf(bandKey to durSec), durSec),
+            speedBandSeconds = mapOf(bandKey to durSec),
+            speedBandKm = mapOf(bandKey to distanceKm),
+            costBaht = EvAnalyticsEngine.computeTripCostBaht(socUsed, profile)
+        )
+        repository.addEvTrip(trip)
+        repository.updateEvProfile { it.copy(currentSocPercent = eSoc) }
+        notify("จดทริป ${"%.1f".format(distanceKm)} กม. (ใช้แบต $socUsed%) แล้ว")
+    }
+
+    fun deleteEvTrip(id: String) {
+        repository.deleteEvTrip(id)
+        notify("ลบประวัติทริปแล้ว")
+    }
+
+    fun addEvChargeRecord(
+        stationName: String,
+        startSocPercent: Int,
+        endSocPercent: Int,
+        energyKwh: Double,
+        costBaht: Double
+    ) {
+        val sSoc = startSocPercent.coerceIn(0, 100)
+        val eSoc = endSocPercent.coerceIn(sSoc, 100)
+        val profile = evProfile.value
+        val kwh = if (energyKwh > 0.1) energyKwh else ((eSoc - sSoc) / 100.0) * profile.batteryCapacityKwh
+        val cost = if (costBaht > 0.0) costBaht else kwh * profile.electricityRateBahtPerKwh
+        val rate = if (kwh > 0.1) cost / kwh else profile.electricityRateBahtPerKwh
+        val record = EvChargeRecord(
+            stationName = stationName.trim().ifBlank { "ชาร์จ EV" },
+            startSocPercent = sSoc,
+            endSocPercent = eSoc,
+            energyKwh = kwh,
+            costBaht = cost,
+            rateBahtPerKwh = rate
+        )
+        repository.addEvCharge(record)
+        repository.updateEvProfile { it.copy(currentSocPercent = eSoc) }
+        notify("บันทึกการชาร์จ $sSoc% → $eSoc% (${"%.1f".format(kwh)} kWh • ${"%.0f".format(cost)} ฿) แล้ว")
+    }
+
+    fun deleteEvChargeRecord(id: String) {
+        repository.deleteEvCharge(id)
+        notify("ลบประวัติการชาร์จแล้ว")
     }
 
     private fun resolveDisplayName(uri: Uri): String? {

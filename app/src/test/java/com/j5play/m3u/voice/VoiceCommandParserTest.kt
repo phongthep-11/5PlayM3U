@@ -78,6 +78,8 @@ class VoiceCommandParserTest {
     @Test
     fun parsesCarScreenCinemaAndSleepTimerVoiceControls() {
         assertEquals(VoiceAction.OpenEvChargers, VoiceCommandParser.parse("หาสถานีชาร์จ EV ใกล้ฉัน"))
+        assertEquals(VoiceAction.OpenEvDashboard, VoiceCommandParser.parse("เปิดหน้า EV"))
+        assertEquals(VoiceAction.OpenEvDashboard, VoiceCommandParser.parse("เช็กแบต"))
         assertEquals(VoiceAction.SetSplitScreen(true), VoiceCommandParser.parse("แบ่ง 2 จอ"))
         assertEquals(VoiceAction.SetSplitScreen(false), VoiceCommandParser.parse("ปิด 2 จอ"))
         assertEquals(VoiceAction.SetNightDimmer(true), VoiceCommandParser.parse("ลดแสงกลางคืน"))
