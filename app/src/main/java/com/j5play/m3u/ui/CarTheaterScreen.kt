@@ -68,6 +68,7 @@ import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.Mic
@@ -174,7 +175,9 @@ import com.j5play.m3u.ui.theme.EvIndigo
 import com.j5play.m3u.ui.theme.EvRose
 import com.j5play.m3u.ui.theme.EvSurface
 import com.j5play.m3u.ui.theme.EvSurfaceHigh
+import com.j5play.m3u.ui.theme.EvTextPrimary
 import com.j5play.m3u.ui.theme.EvTextSecondary
+import com.j5play.m3u.ui.theme.LocalJ5Palette
 import com.j5play.m3u.voice.VoiceAction
 import com.j5play.m3u.voice.VoiceCommandParser
 import com.j5play.m3u.web.WebAdBlocker
@@ -424,6 +427,7 @@ fun CarTheaterScreen(
 ) {
     val carState by viewModel.carState.collectAsState()
     val settings by viewModel.settings.collectAsState()
+    val evProfile by viewModel.evProfile.collectAsState()
     val bookmarks by viewModel.bookmarks.collectAsState()
     val webHistory by viewModel.webHistory.collectAsState()
     val continueWatching by viewModel.continueWatching.collectAsState()
@@ -1206,13 +1210,14 @@ fun CarTheaterScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xFF070B12))
+                .background(EvBgDeep)
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 // Top Segmented Car Bar (hidden during immersive fullscreen or HTML5 video fullscreen)
                 if (!immersiveFullscreen && exitHtml5FullscreenCallback == null) {
                     CarSegmentedHeaderBar(
                         activeTab = activeTab,
+                        lightThemeEnabled = evProfile.lightDashboardTheme,
                         splitScreenEnabled = splitEnabled,
                         nightDimmerLevel = nightDimmer,
                         sleepTimerRemainingSec = sleepTimerRemainingSec,
@@ -1223,6 +1228,7 @@ fun CarTheaterScreen(
                                 viewModel.carBridge.switchToWeb()
                             }
                         },
+                        onToggleLightTheme = { viewModel.toggleEvDashboardLightTheme() },
                         onToggleSplitScreen = {
                             viewModel.updateSplitScreenEnabled(!splitEnabled)
                         },
@@ -1406,8 +1412,8 @@ fun CarTheaterScreen(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(10.dp)
-                        .alpha(0.78f),
-                    color = EvBgDeep,
+                        .alpha(0.84f),
+                    color = Color(0xE00B1120),
                     shape = RoundedCornerShape(20.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1508,6 +1514,7 @@ fun CarTheaterScreen(
                         WebCinemaControlsBar(
                             playbackRate = webCinemaRate,
                             fitMode = webCinemaFit,
+                            overVideo = true,
                             onSeekBackward = {
                                 webViewRef?.evaluateJavascript(WebAdBlocker.cinemaSeekJs(-10), null)
                             },
@@ -1615,9 +1622,10 @@ private fun SplitDragDividerHandle(
             .height(16.dp)
     }
 
+    val palette = LocalJ5Palette.current
     Box(
         modifier = containerMod
-            .background(if (isDragging) Color(0xFF13243B) else Color(0xFF0A111F))
+            .background(if (isDragging) palette.activeTintBg else palette.divider)
             .pointerInput(isLandscape) {
                 detectDragGestures(
                     onDragStart = { isDragging = true },
@@ -1658,11 +1666,13 @@ private fun SplitDragDividerHandle(
 @Composable
 private fun CarSegmentedHeaderBar(
     activeTab: CarHubTab,
+    lightThemeEnabled: Boolean,
     splitScreenEnabled: Boolean,
     nightDimmerLevel: NightDimmerLevel,
     sleepTimerRemainingSec: Long,
     passengerCastRunning: Boolean,
     onSelectTab: (CarHubTab) -> Unit,
+    onToggleLightTheme: () -> Unit,
     onToggleSplitScreen: () -> Unit,
     onCycleNightDimmer: () -> Unit,
     onOpenSleepTimer: () -> Unit,
@@ -1672,185 +1682,204 @@ private fun CarSegmentedHeaderBar(
     onToggleImmersive: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(Color(0xFF0B101B))
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Surface(
-            modifier = Modifier.weight(1f),
-            color = Color(0xFF171F2E),
-            shape = RoundedCornerShape(24.dp)
+    val palette = LocalJ5Palette.current
+    Column(modifier = Modifier.fillMaxWidth().background(palette.headerBg)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
+            Surface(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(3.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .weight(1f)
+                    .border(1.dp, palette.borderSubtle, RoundedCornerShape(24.dp)),
+                color = palette.headerPillTrack,
+                shape = RoundedCornerShape(24.dp)
             ) {
-                CarHubTab.entries.forEach { tab ->
-                    val selected = tab == activeTab
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(3.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CarHubTab.entries.forEach { tab ->
+                        val selected = tab == activeTab
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(if (selected) palette.activePillBg else Color.Transparent)
+                                .clickable { onSelectTab(tab) }
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = tab.title,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) palette.activePillText else palette.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            Surface(
+                modifier = Modifier.border(1.dp, palette.borderSubtle, RoundedCornerShape(20.dp)),
+                color = palette.headerPillTrack,
+                shape = RoundedCornerShape(20.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(if (selected) Color(0xFF2E3A52) else Color.Transparent)
-                            .clickable { onSelectTab(tab) }
-                            .padding(vertical = 8.dp),
+                            .padding(start = 3.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(if (splitScreenEnabled) palette.accent.copy(alpha = 0.16f) else Color.Transparent)
+                            .clickable(onClick = onToggleSplitScreen)
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = tab.title,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (selected) Color.White else EvTextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.Splitscreen,
+                                contentDescription = "แบ่ง 2 จอ",
+                                tint = if (splitScreenEnabled) palette.accent else palette.textPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "2 จอ",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (splitScreenEnabled) palette.accent else palette.textPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                    IconButton(onClick = onToggleLightTheme, modifier = Modifier.size(34.dp)) {
+                        Icon(
+                            imageVector = if (lightThemeEnabled) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
+                            contentDescription = "สลับโหมดสี",
+                            tint = palette.textPrimary,
+                            modifier = Modifier.size(17.dp)
                         )
                     }
-                }
-            }
-        }
-
-        Surface(
-            color = Color(0xFF171F2E),
-            shape = RoundedCornerShape(20.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .padding(start = 3.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(if (splitScreenEnabled) EvCyan.copy(alpha = 0.22f) else Color.Transparent)
-                        .clickable(onClick = onToggleSplitScreen)
-                        .padding(horizontal = 8.dp, vertical = 8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(
+                                if (nightDimmerLevel != NightDimmerLevel.OFF) EvAmber.copy(alpha = 0.18f)
+                                else Color.Transparent
+                            )
+                            .clickable(onClick = onCycleNightDimmer)
+                            .padding(horizontal = 7.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center
                     ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.DarkMode,
+                                contentDescription = "ลดแสงกลางคืน",
+                                tint = if (nightDimmerLevel != NightDimmerLevel.OFF) EvAmber else EvTextSecondary,
+                                modifier = Modifier.size(17.dp)
+                            )
+                            if (nightDimmerLevel != NightDimmerLevel.OFF) {
+                                Text(
+                                    text = nightDimmerLevel.shortLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = EvAmber,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(
+                                if (sleepTimerRemainingSec > 0L) EvIndigo.copy(alpha = 0.20f)
+                                else Color.Transparent
+                            )
+                            .clickable(onClick = onOpenSleepTimer)
+                            .padding(horizontal = 7.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.Bedtime,
+                                contentDescription = "ตั้งเวลาหยุดเล่น",
+                                tint = if (sleepTimerRemainingSec > 0L) EvCyan else EvTextSecondary,
+                                modifier = Modifier.size(17.dp)
+                            )
+                            if (sleepTimerRemainingSec > 0L) {
+                                Text(
+                                    text = CinemaTimeFormat.formatTimestamp(sleepTimerRemainingSec),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = EvCyan,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                    IconButton(onClick = onOpenPassengerCast, modifier = Modifier.size(36.dp)) {
                         Icon(
-                            Icons.Rounded.Splitscreen,
-                            contentDescription = "แบ่ง 2 จอ",
-                            tint = if (splitScreenEnabled) EvCyan else Color.White,
+                            Icons.Rounded.QrCode2,
+                            contentDescription = "รีโมทผู้โดยสาร QR",
+                            tint = if (passengerCastRunning) EvEmerald else EvTextSecondary,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                    IconButton(onClick = onStartVoiceCommand, modifier = Modifier.size(36.dp)) {
+                        Icon(
+                            Icons.Rounded.Mic,
+                            contentDescription = "สั่งงานด้วยเสียง",
+                            tint = EvCyan,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                    IconButton(onClick = onOpenSearch, modifier = Modifier.size(36.dp)) {
+                        Icon(
+                            Icons.Rounded.Search,
+                            contentDescription = "ค้นหา",
+                            tint = palette.textPrimary,
                             modifier = Modifier.size(18.dp)
                         )
-                        Text(
-                            text = "2 จอ",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (splitScreenEnabled) EvCyan else Color.White,
-                            fontWeight = FontWeight.Bold
-                        )
                     }
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(
-                            if (nightDimmerLevel != NightDimmerLevel.OFF) EvAmber.copy(alpha = 0.22f)
-                            else Color.Transparent
-                        )
-                        .clickable(onClick = onCycleNightDimmer)
-                        .padding(horizontal = 7.dp, vertical = 8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
+                    IconButton(onClick = onToggleImmersive, modifier = Modifier.size(36.dp)) {
                         Icon(
-                            Icons.Rounded.DarkMode,
-                            contentDescription = "ลดแสงกลางคืน",
-                            tint = if (nightDimmerLevel != NightDimmerLevel.OFF) EvAmber else EvTextSecondary,
-                            modifier = Modifier.size(17.dp)
+                            Icons.Rounded.Fullscreen,
+                            contentDescription = "เต็มจอ",
+                            tint = EvCyan,
+                            modifier = Modifier.size(19.dp)
                         )
-                        if (nightDimmerLevel != NightDimmerLevel.OFF) {
-                            Text(
-                                text = nightDimmerLevel.shortLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = EvAmber,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
                     }
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(
-                            if (sleepTimerRemainingSec > 0L) EvIndigo.copy(alpha = 0.30f)
-                            else Color.Transparent
-                        )
-                        .clickable(onClick = onOpenSleepTimer)
-                        .padding(horizontal = 7.dp, vertical = 8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
+                    IconButton(onClick = onOpenSettings, modifier = Modifier.size(36.dp)) {
                         Icon(
-                            Icons.Rounded.Bedtime,
-                            contentDescription = "ตั้งเวลาหยุดเล่น",
-                            tint = if (sleepTimerRemainingSec > 0L) EvCyan else EvTextSecondary,
-                            modifier = Modifier.size(17.dp)
+                            Icons.Rounded.Settings,
+                            contentDescription = "ตั้งค่า",
+                            tint = EvTextSecondary,
+                            modifier = Modifier.size(18.dp)
                         )
-                        if (sleepTimerRemainingSec > 0L) {
-                            Text(
-                                text = CinemaTimeFormat.formatTimestamp(sleepTimerRemainingSec),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = EvCyan,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
                     }
-                }
-                IconButton(onClick = onOpenPassengerCast, modifier = Modifier.size(36.dp)) {
-                    Icon(
-                        Icons.Rounded.QrCode2,
-                        contentDescription = "รีโมทผู้โดยสาร QR",
-                        tint = if (passengerCastRunning) EvEmerald else EvTextSecondary,
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
-                IconButton(onClick = onStartVoiceCommand, modifier = Modifier.size(36.dp)) {
-                    Icon(
-                        Icons.Rounded.Mic,
-                        contentDescription = "สั่งงานด้วยเสียง",
-                        tint = EvCyan,
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
-                IconButton(onClick = onOpenSearch, modifier = Modifier.size(36.dp)) {
-                    Icon(
-                        Icons.Rounded.Search,
-                        contentDescription = "ค้นหา",
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-                IconButton(onClick = onToggleImmersive, modifier = Modifier.size(36.dp)) {
-                    Icon(
-                        Icons.Rounded.Fullscreen,
-                        contentDescription = "เต็มจอ",
-                        tint = EvCyan,
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
-                IconButton(onClick = onOpenSettings, modifier = Modifier.size(36.dp)) {
-                    Icon(
-                        Icons.Rounded.Settings,
-                        contentDescription = "ตั้งค่า",
-                        tint = EvTextSecondary,
-                        modifier = Modifier.size(18.dp)
-                    )
                 }
             }
         }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(palette.divider)
+        )
     }
 }
 
@@ -1875,25 +1904,26 @@ private fun BrowserCompactToolbar(
     onSendToSecondaryOrEv: () -> Unit,
     onTapAddressBar: () -> Unit
 ) {
+    val palette = LocalJ5Palette.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color(0xFF0F1624))
-            .padding(horizontal = 10.dp, vertical = 4.dp),
+            .background(palette.headerBg)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         IconButton(onClick = onBack, enabled = canGoBack, modifier = Modifier.size(34.dp)) {
-            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "กลับ", modifier = Modifier.size(18.dp))
+            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "กลับ", tint = if (canGoBack) palette.textPrimary else palette.textMuted, modifier = Modifier.size(18.dp))
         }
         IconButton(onClick = onForward, modifier = Modifier.size(34.dp)) {
-            Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "ถัดไป", modifier = Modifier.size(18.dp))
+            Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "ถัดไป", tint = palette.textPrimary, modifier = Modifier.size(18.dp))
         }
         IconButton(onClick = onReload, modifier = Modifier.size(34.dp)) {
-            Icon(Icons.Rounded.Refresh, contentDescription = "รีโหลด", modifier = Modifier.size(18.dp))
+            Icon(Icons.Rounded.Refresh, contentDescription = "รีโหลด", tint = palette.textPrimary, modifier = Modifier.size(18.dp))
         }
         IconButton(onClick = onHome, modifier = Modifier.size(34.dp)) {
-            Icon(Icons.Rounded.Home, contentDescription = "หน้าแรก", modifier = Modifier.size(18.dp))
+            Icon(Icons.Rounded.Home, contentDescription = "หน้าแรก", tint = palette.textPrimary, modifier = Modifier.size(18.dp))
         }
         IconButton(onClick = onToggleMute, modifier = Modifier.size(34.dp)) {
             Icon(
@@ -1907,8 +1937,9 @@ private fun BrowserCompactToolbar(
         Surface(
             modifier = Modifier
                 .weight(1f)
+                .border(1.dp, palette.borderSubtle, RoundedCornerShape(14.dp))
                 .clickable { onTapAddressBar() },
-            color = Color(0xFF1A2438),
+            color = palette.headerPillTrack,
             shape = RoundedCornerShape(14.dp)
         ) {
             Row(
@@ -1925,7 +1956,7 @@ private fun BrowserCompactToolbar(
                 Text(
                     text = currentTitle.ifBlank { currentUrl },
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.White,
+                    color = palette.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1971,6 +2002,7 @@ private fun BrowserCompactToolbar(
 private fun WebCinemaControlsBar(
     playbackRate: Float,
     fitMode: WebCinemaFitMode,
+    overVideo: Boolean = false,
     onSeekBackward: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onSeekForward: () -> Unit,
@@ -1979,10 +2011,16 @@ private fun WebCinemaControlsBar(
     onSaveContinueWatching: () -> Unit,
     onForceFullscreen: () -> Unit
 ) {
+    val palette = LocalJ5Palette.current
+    val neutralTint = if (overVideo) Color.White else palette.textPrimary
+    val barBg = if (overVideo) Color.Transparent else palette.surfaceElevated
+    val pillBg = if (overVideo) Color(0xFF172336) else palette.surface
+    val pillBorder = if (overVideo) Color(0x22FFFFFF) else palette.borderSubtle
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color(0xFF0C1422))
+            .background(barBg)
             .horizontalScroll(rememberScrollState())
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1991,43 +2029,57 @@ private fun WebCinemaControlsBar(
         CinemaPillButton(
             icon = Icons.Rounded.Replay10,
             label = "-10 วิ",
-            tint = Color.White,
+            tint = neutralTint,
+            bgColor = pillBg,
+            borderColor = pillBorder,
             onClick = onSeekBackward
         )
         CinemaPillButton(
             icon = Icons.Rounded.PlayArrow,
             label = "เล่น/หยุด",
-            tint = EvCyan,
+            tint = if (overVideo) Color(0xFF38BDF8) else EvCyan,
+            bgColor = pillBg,
+            borderColor = pillBorder,
             onClick = onTogglePlayPause
         )
         CinemaPillButton(
             icon = Icons.Rounded.Forward10,
             label = "+10 วิ",
-            tint = Color.White,
+            tint = neutralTint,
+            bgColor = pillBg,
+            borderColor = pillBorder,
             onClick = onSeekForward
         )
         CinemaPillButton(
             icon = Icons.Rounded.Speed,
             label = formatSpeedLabel(playbackRate),
-            tint = if (playbackRate != 1.0f) EvAmber else Color.White,
+            tint = if (playbackRate != 1.0f) EvAmber else neutralTint,
+            bgColor = pillBg,
+            borderColor = pillBorder,
             onClick = onCycleSpeed
         )
         CinemaPillButton(
             icon = Icons.Rounded.AspectRatio,
             label = fitMode.label,
-            tint = if (fitMode != WebCinemaFitMode.FIT) EvEmerald else Color.White,
+            tint = if (fitMode != WebCinemaFitMode.FIT) EvEmerald else neutralTint,
+            bgColor = pillBg,
+            borderColor = pillBorder,
             onClick = onCycleFit
         )
         CinemaPillButton(
             icon = Icons.Rounded.BookmarkAdded,
             label = "บันทึกดูค้าง",
             tint = EvAmber,
+            bgColor = pillBg,
+            borderColor = pillBorder,
             onClick = onSaveContinueWatching
         )
         CinemaPillButton(
             icon = Icons.Rounded.Fullscreen,
             label = "เต็มจอหนัง",
-            tint = EvCyan,
+            tint = if (overVideo) Color(0xFF38BDF8) else EvCyan,
+            bgColor = pillBg,
+            borderColor = pillBorder,
             onClick = onForceFullscreen
         )
     }
@@ -2038,13 +2090,16 @@ private fun CinemaPillButton(
     icon: ImageVector,
     label: String,
     tint: Color,
+    bgColor: Color,
+    borderColor: Color,
     onClick: () -> Unit
 ) {
     Surface(
         modifier = Modifier
             .clip(RoundedCornerShape(14.dp))
+            .border(1.dp, borderColor, RoundedCornerShape(14.dp))
             .clickable(onClick = onClick),
-        color = Color(0xFF172336),
+        color = bgColor,
         shape = RoundedCornerShape(14.dp)
     ) {
         Row(
@@ -2165,11 +2220,12 @@ private fun ServicesHubPanel(
         result.values.take(8)
     }
 
+    val palette = LocalJ5Palette.current
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = 144.dp),
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF06090F)),
+            .background(EvBgDeep),
         contentPadding = PaddingValues(16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -2188,7 +2244,7 @@ private fun ServicesHubPanel(
                             text = "ดูต่อจากที่ค้างไว้ (Continue Watching)",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            color = EvTextPrimary
                         )
                     }
                     Row(
@@ -2199,16 +2255,20 @@ private fun ServicesHubPanel(
                     ) {
                         continueWatching.take(10).forEach { cw ->
                             val progress = CinemaTimeFormat.progressFraction(cw.positionSeconds, cw.durationSeconds)
-                            Box(
+                            Surface(
                                 modifier = Modifier
                                     .width(220.dp)
                                     .clip(RoundedCornerShape(16.dp))
-                                    .background(Color(0xFF131D30))
-                                    .border(1.dp, EvAmber.copy(alpha = 0.28f), RoundedCornerShape(16.dp))
-                                    .clickable { onResumeContinueWatching(cw) }
-                                    .padding(12.dp)
+                                    .border(1.dp, EvAmber.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                                    .clickable { onResumeContinueWatching(cw) },
+                                shape = RoundedCornerShape(16.dp),
+                                color = palette.surface,
+                                shadowElevation = if (palette.isLight) 1.5.dp else 0.dp
                             ) {
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically
@@ -2218,7 +2278,7 @@ private fun ServicesHubPanel(
                                             modifier = Modifier.weight(1f),
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = Color.White,
+                                            color = EvTextPrimary,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -2265,7 +2325,7 @@ private fun ServicesHubPanel(
                                                 .height(3.dp)
                                                 .clip(RoundedCornerShape(50)),
                                             color = EvAmber,
-                                            trackColor = Color.White.copy(alpha = 0.12f)
+                                            trackColor = palette.trackBg
                                         )
                                     }
                                 }
@@ -2276,21 +2336,13 @@ private fun ServicesHubPanel(
             }
         }
         items(featuredServiceTiles, key = { it.id }) { tile ->
-            Box(
+            Surface(
                 modifier = Modifier
                     .height(98.dp)
                     .clip(RoundedCornerShape(20.dp))
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                tile.cardColor.copy(alpha = 0.95f),
-                                Color(0xFF0D1320)
-                            )
-                        )
-                    )
                     .border(
                         1.dp,
-                        tile.badgeColor.copy(alpha = 0.22f),
+                        if (palette.isLight) palette.borderSubtle else tile.badgeColor.copy(alpha = 0.24f),
                         RoundedCornerShape(20.dp)
                     )
                     .clickable {
@@ -2299,116 +2351,134 @@ private fun ServicesHubPanel(
                             tile.title,
                             tile.desktopByDefault || defaultDesktopMode
                         )
-                    }
-                    .padding(12.dp),
-                contentAlignment = Alignment.Center
+                    },
+                shape = RoundedCornerShape(20.dp),
+                color = Color.Transparent,
+                shadowElevation = if (palette.isLight) 1.5.dp else 0.dp
             ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            if (palette.isLight) {
+                                Brush.verticalGradient(listOf(tile.badgeColor.copy(alpha = 0.08f), palette.surface))
+                            } else {
+                                Brush.verticalGradient(listOf(tile.cardColor.copy(alpha = 0.95f), Color(0xFF0D1320)))
+                            }
+                        )
+                        .padding(12.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(tile.badgeColor),
-                        contentAlignment = Alignment.Center
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
                     ) {
-                        Icon(
-                            imageVector = tile.icon,
-                            contentDescription = tile.title,
-                            tint = Color.Black,
-                            modifier = Modifier.size(22.dp)
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(tile.badgeColor),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = tile.icon,
+                                contentDescription = tile.title,
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = tile.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = EvTextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center
                         )
                     }
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = tile.title,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center
-                    )
                 }
             }
         }
 
         items(customBookmarks, key = { "cust-${it.id}" }) { bm ->
-            Box(
+            Surface(
                 modifier = Modifier
                     .height(92.dp)
                     .clip(RoundedCornerShape(16.dp))
-                    .background(EvSurface)
-                    .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(16.dp))
-                    .clickable { onOpenServiceUrl(bm.url, bm.title, bm.desktopMode) }
-                    .padding(12.dp),
-                contentAlignment = Alignment.Center
+                    .border(1.dp, palette.borderSubtle, RoundedCornerShape(16.dp))
+                    .clickable { onOpenServiceUrl(bm.url, bm.title, bm.desktopMode) },
+                shape = RoundedCornerShape(16.dp),
+                color = palette.surface,
+                shadowElevation = if (palette.isLight) 1.dp else 0.dp
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(EvSurfaceHigh),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.Rounded.Language,
-                            contentDescription = null,
-                            tint = EvCyan,
-                            modifier = Modifier.size(18.dp)
+                Box(modifier = Modifier.fillMaxSize().padding(12.dp), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(palette.surfaceHigh),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Rounded.Language,
+                                contentDescription = null,
+                                tint = EvCyan,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = bm.title,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = EvTextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = bm.title,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
             }
         }
 
         item(key = "add-custom-web") {
-            Box(
+            Surface(
                 modifier = Modifier
                     .height(92.dp)
                     .clip(RoundedCornerShape(16.dp))
-                    .background(Color(0xFF101929))
-                    .border(1.dp, EvCyan.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
-                    .clickable(onClick = onAddCustomWebsite)
-                    .padding(12.dp),
-                contentAlignment = Alignment.Center
+                    .border(1.dp, EvCyan.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                    .clickable(onClick = onAddCustomWebsite),
+                shape = RoundedCornerShape(16.dp),
+                color = if (palette.isLight) palette.activeTintBg else Color(0xFF101929)
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(EvCyan.copy(alpha = 0.16f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.Rounded.Add,
-                            contentDescription = "เพิ่มเว็บเอง",
-                            tint = EvCyan,
-                            modifier = Modifier.size(20.dp)
+                Box(modifier = Modifier.fillMaxSize().padding(12.dp), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(EvCyan.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Rounded.Add,
+                                contentDescription = "เพิ่มเว็บเอง",
+                                tint = EvCyan,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = "+ เพิ่มเว็บเอง",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = EvCyan,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = "+ เพิ่มเว็บเอง",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = EvCyan,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
             }
         }
@@ -2417,8 +2487,11 @@ private fun ServicesHubPanel(
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .border(1.dp, EvEmerald.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
                     .clickable { onOpenEvChargers() },
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF10281F)),
+                colors = CardDefaults.cardColors(
+                    containerColor = if (palette.isLight) palette.emeraldSoft else Color(0xFF10281F)
+                ),
                 shape = RoundedCornerShape(16.dp)
             ) {
                 Row(
@@ -2438,7 +2511,7 @@ private fun ServicesHubPanel(
                         Text(
                             text = "ค้นหาสถานีชาร์จ EV ใกล้ฉัน (Google Maps + GPS)",
                             style = MaterialTheme.typography.titleSmall,
-                            color = Color.White,
+                            color = EvTextPrimary,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
@@ -2460,9 +2533,19 @@ private fun ServicesHubPanel(
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .border(
+                        1.dp,
+                        if (passengerCastRunning) EvEmerald.copy(alpha = 0.4f) else palette.borderSubtle,
+                        RoundedCornerShape(16.dp)
+                    )
                     .clickable { onOpenPassengerCast() },
                 colors = CardDefaults.cardColors(
-                    containerColor = if (passengerCastRunning) Color(0xFF102A24) else Color(0xFF141C30)
+                    containerColor = when {
+                        palette.isLight && passengerCastRunning -> palette.emeraldSoft
+                        palette.isLight -> palette.surface
+                        passengerCastRunning -> Color(0xFF102A24)
+                        else -> Color(0xFF141C30)
+                    }
                 ),
                 shape = RoundedCornerShape(16.dp)
             ) {
@@ -2487,7 +2570,7 @@ private fun ServicesHubPanel(
                                 "รีโมทผู้โดยสารผ่าน QR Code (iPhone / Android)"
                             },
                             style = MaterialTheme.typography.titleSmall,
-                            color = Color.White,
+                            color = EvTextPrimary,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
@@ -2509,8 +2592,11 @@ private fun ServicesHubPanel(
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .border(1.dp, palette.borderSubtle, RoundedCornerShape(16.dp))
                     .clickable { onOpenVideoLibrary() },
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF141D2E)),
+                colors = CardDefaults.cardColors(
+                    containerColor = if (palette.isLight) palette.surface else Color(0xFF141D2E)
+                ),
                 shape = RoundedCornerShape(16.dp)
             ) {
                 Row(
@@ -2531,7 +2617,7 @@ private fun ServicesHubPanel(
                             text = "คลังวิดีโอและเพลย์ลิสต์ M3U (Video Library)",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            color = EvTextPrimary
                         )
                         Text(
                             text = "ช่องทีวี M3U ${channels.size} ช่อง • วิดีโอในเครื่อง $localVideoCount ไฟล์",
@@ -2588,8 +2674,11 @@ private fun ServicesHubPanel(
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .border(1.dp, palette.borderSubtle, RoundedCornerShape(16.dp))
                         .clickable { onResumeBrowser() },
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF121A28)),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (palette.isLight) palette.surface else Color(0xFF121A28)
+                    ),
                     shape = RoundedCornerShape(16.dp)
                 ) {
                     Row(
@@ -2610,7 +2699,7 @@ private fun ServicesHubPanel(
                                 text = "เปิดหน้าเว็บล่าสุดต่อ: ${currentWebTitle.ifBlank { currentWebUrl }}",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold,
-                                color = Color.White,
+                                color = EvTextPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -2722,10 +2811,11 @@ private fun VideoLibraryPanel(
         }
     }
 
+    val palette = LocalJ5Palette.current
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF070B12))
+            .background(EvBgDeep)
     ) {
         val isWideCarLayout = maxWidth >= 600.dp
 
@@ -2900,6 +2990,7 @@ private fun VideoLibraryPanel(
                                 Card(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .border(1.dp, palette.borderSubtle, RoundedCornerShape(12.dp))
                                         .clickable { onPlayLocalVideo(vid) },
                                     colors = CardDefaults.cardColors(containerColor = EvSurface),
                                     shape = RoundedCornerShape(12.dp)
@@ -2914,7 +3005,7 @@ private fun VideoLibraryPanel(
                                             text = vid.title,
                                             modifier = Modifier.weight(1f),
                                             style = MaterialTheme.typography.bodyMedium,
-                                            color = Color.White,
+                                            color = EvTextPrimary,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -2960,9 +3051,14 @@ private fun VideoLibraryPanel(
                                 Card(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .border(
+                                            1.dp,
+                                            if (isSelected) palette.borderHighlight else palette.borderSubtle,
+                                            RoundedCornerShape(12.dp)
+                                        )
                                         .clickable { onPlayChannel(ch) },
                                     colors = CardDefaults.cardColors(
-                                        containerColor = if (isSelected) EvSurfaceHigh else EvSurface
+                                        containerColor = if (isSelected) palette.activeTintBg else EvSurface
                                     ),
                                     shape = RoundedCornerShape(12.dp)
                                 ) {
@@ -2984,7 +3080,7 @@ private fun VideoLibraryPanel(
                                                 text = ch.name,
                                                 style = MaterialTheme.typography.titleSmall,
                                                 fontWeight = FontWeight.SemiBold,
-                                                color = if (isSelected) EvCyan else Color.White,
+                                                color = if (isSelected) EvCyan else EvTextPrimary,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )

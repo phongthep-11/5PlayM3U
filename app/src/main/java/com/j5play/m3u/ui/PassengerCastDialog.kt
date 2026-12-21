@@ -125,6 +125,7 @@ fun PassengerCastDialog(
                             .size(216.dp)
                             .clip(RoundedCornerShape(18.dp))
                             .background(Color.White)
+                            .border(1.dp, EvBorderSubtle, RoundedCornerShape(18.dp))
                             .padding(10.dp),
                         contentAlignment = Alignment.Center
                     ) {

@@ -16,17 +16,34 @@ object PassengerCastHtml {
 <title>J5PlayM3U — รีโมทผู้โดยสาร</title>
 <style>
   :root {
-    --bg: #070b12;
-    --card: #111927;
-    --card2: #182336;
-    --border: rgba(255,255,255,0.09);
-    --cyan: #38bdf8;
-    --indigo: #6366f1;
-    --emerald: #34d399;
-    --amber: #fbbf24;
-    --rose: #fb7185;
-    --text: #f1f5f9;
-    --muted: #94a3b8;
+    --bg: #eef2f7;
+    --card: #ffffff;
+    --card2: #f4f7fb;
+    --input-bg: #f8fafc;
+    --border: #dce3ee;
+    --cyan: #2563eb;
+    --indigo: #4f46e5;
+    --emerald: #16a34a;
+    --amber: #d97706;
+    --rose: #e11d48;
+    --text: #0f172a;
+    --muted: #475569;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #070b12;
+      --card: #111927;
+      --card2: #182336;
+      --input-bg: #090f1a;
+      --border: rgba(255,255,255,0.10);
+      --cyan: #38bdf8;
+      --indigo: #6366f1;
+      --emerald: #34d399;
+      --amber: #fbbf24;
+      --rose: #fb7185;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+    }
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   body {
@@ -47,20 +64,21 @@ object PassengerCastHtml {
   .sub { font-size: 12px; color: var(--muted); }
   .pill {
     display: inline-flex; align-items: center; gap: 6px;
-    background: var(--card2); border: 1px solid var(--border);
+    background: var(--card); border: 1px solid var(--border);
     border-radius: 999px; padding: 5px 10px; font-size: 12px; font-weight: 600;
   }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--emerald); }
   .card {
     background: var(--card); border: 1px solid var(--border);
     border-radius: 18px; padding: 14px;
+    box-shadow: 0 2px 8px rgba(15,23,42,0.04);
   }
   .section-label { font-size: 13px; font-weight: 700; color: var(--muted); margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; }
   .now-title { font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .now-url { font-size: 12px; color: var(--cyan); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
   .input-row { display: flex; gap: 8px; }
   input[type="text"], input[type="password"] {
-    width: 100%; background: #090f1a; color: var(--text);
+    width: 100%; background: var(--input-bg); color: var(--text);
     border: 1px solid var(--border); border-radius: 14px;
     padding: 12px 14px; font-size: 15px; outline: none;
   }
@@ -74,9 +92,9 @@ object PassengerCastHtml {
     transition: transform .08s ease, opacity .12s ease;
   }
   button:active { transform: scale(0.96); opacity: 0.85; }
-  .btn-primary { background: linear-gradient(135deg, #0ea5e9, #4f46e5); border-color: transparent; color: #fff; flex: 1; }
-  .btn-karaoke { background: rgba(251,191,36,0.16); border-color: rgba(251,191,36,0.35); color: var(--amber); }
-  .btn-split { background: rgba(52,211,153,0.16); border-color: rgba(52,211,153,0.35); color: var(--emerald); }
+  .btn-primary { background: linear-gradient(135deg, #2563eb, #1d4ed8); border-color: transparent; color: #fff; flex: 1; }
+  .btn-karaoke { background: rgba(217,119,6,0.12); border-color: rgba(217,119,6,0.32); color: var(--amber); }
+  .btn-split { background: rgba(22,163,74,0.12); border-color: rgba(22,163,74,0.32); color: var(--emerald); }
   .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
   .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
   .portal {
@@ -90,14 +108,14 @@ object PassengerCastHtml {
   .list { display: flex; flex-direction: column; gap: 7px; max-height: 300px; overflow-y: auto; margin-top: 8px; }
   .row-item {
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
-    background: #0c1320; border: 1px solid var(--border); border-radius: 13px;
+    background: var(--card2); border: 1px solid var(--border); border-radius: 13px;
     padding: 10px 12px; text-align: left; width: 100%;
   }
   .row-item .name { font-size: 14px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .row-item .meta { font-size: 11px; color: var(--muted); }
   .chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; }
   .chip { padding: 6px 12px; border-radius: 999px; font-size: 12px; white-space: nowrap; }
-  .chip.active { background: rgba(56,189,248,0.22); border-color: var(--cyan); color: var(--cyan); }
+  .chip.active { background: var(--cyan); border-color: var(--cyan); color: #fff; }
   .toast {
     position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
     background: rgba(15,23,42,0.96); border: 1px solid rgba(56,189,248,0.45);

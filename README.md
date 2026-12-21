@@ -6,9 +6,12 @@
 
 ---
 
-## ฟีเจอร์หลัก (`v2.10.0` — OEM Frost-Pearl EV Dashboard Edition)
+## ฟีเจอร์หลัก (`v2.11.0` — Full-App OEM Frost-Pearl UI/UX Edition)
 
-1. **หน้าจอรถยนต์ & แดชบอร์ด EV (OEM 5-Page EV Dashboard, Car Browser, Passenger Cast, Voice Assistant & Split View)**
+1. **ธีม OEM Frost-Pearl ทั้งแอป (ขาวมุกสไตล์หน้าจอรถ EV แท้ + สลับโหมดมืดได้ทุกหน้า)**
+   - ปรับ UI/UX ทั้งระบบให้เป็นดีไซน์ **OEM Frost-Pearl** (พื้นหลังขาวมุก `#EEF2F7`, การ์ดขาวคมชัดขอบบาง `#DCE3EE`, ปุ่มแถบสีโคบอลต์บลู/เขียวมรกต/ทองอำพัน) ครอบคลุมครบทุกหน้า: **หน้าจอรถยนต์ (`CarTheaterScreen`), โหมดแบ่ง 2 จอ (`CarSplitViewPane`), แดชบอร์ด EV 5 หน้า (`EvDashboardScreen`), หน้าจอมือถือ (`J5AppScreen`), หน้าต่างสั่งงานด้วยเสียง (`VoiceAssistantOverlay`), QR รีโมทผู้โดยสาร (`PassengerCastDialog` + หน้าเว็บรีโมทผู้โดยสาร)** พร้อมปุ่มสลับ **โหมดสว่าง OEM / โหมดมืด Obsidian** ได้ใน 1 แตะจากทุกหน้าและในหน้าตั้งค่า
+
+2. **หน้าจอรถยนต์ & แดชบอร์ด EV (OEM 5-Page EV Dashboard, Car Browser, Passenger Cast, Voice Assistant & Split View)**
    - **OEM EV Smart Dashboard (`EvDashboardScreen` + `EvAnalyticsEngine` + `EvGpsTripTracker`)**: แดชบอร์ดสไตล์หน้าจอรถ EV แท้ **โทนขาวมุก (Frost-Pearl Light)** พร้อมปุ่มสลับ **โหมดมืด (Obsidian Dark)** และ **5 หน้าปัดดูข้อมูลแบบ HorizontalPager** (ไม่ต้องใช้อุปกรณ์เสริม OBD — ตั้งค่าเริ่มต้นสำหรับ **JAECOO 5 EV 60.9 kWh** ปรับแต่งได้ทุกรุ่น):
      - **หน้า 1 (หน้าหลักแบต & รถ EV 3D Cutaway)**: แสดง **% แบตเตอรี่ขนาดใหญ่ + ระยะทางวิ่งได้จริง** (เรียนรู้จากประวัติขับจริง 30 วัน หัก **% แบตสำรอง 10%–30%**) คู่กับกราฟิกรถ EV 3D โชว์ชุดแบตเตอรี่เรืองแสง และแถบเซลล์แบตแสดงโซนสำรอง
      - **หน้า 2 (กม. ต่อแบต 1% แยกย่านความเร็ว)**: กราฟแท่งคู่สีฟ้า (7 วัน) เทียบสีทอง (30 วัน) แยกย่าน `30-45` ถึง `85-95+` พร้อมการ์ดเทียบ **+X.X% ประหยัดกว่าที่ความเร็วเท่ากัน**

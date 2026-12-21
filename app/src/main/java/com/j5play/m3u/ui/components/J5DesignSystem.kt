@@ -34,13 +34,12 @@ import androidx.compose.ui.unit.dp
 import com.j5play.m3u.ui.theme.EvBorderSubtle
 import com.j5play.m3u.ui.theme.EvCyan
 import com.j5play.m3u.ui.theme.EvSurface
-import com.j5play.m3u.ui.theme.EvSurfaceElevated
-import com.j5play.m3u.ui.theme.EvSurfaceHigh
 import com.j5play.m3u.ui.theme.EvTextPrimary
 import com.j5play.m3u.ui.theme.EvTextSecondary
+import com.j5play.m3u.ui.theme.LocalJ5Palette
 
 /**
- * Elevated dark glass card with subtle 1dp hairline border used consistently across the app.
+ * OEM Frost-Pearl / Obsidian elevated card with subtle hairline border and soft shadow in light mode.
  */
 @Composable
 fun GlassCard(
@@ -52,17 +51,22 @@ fun GlassCard(
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val palette = LocalJ5Palette.current
     val shape = RoundedCornerShape(cornerRadius)
-    val baseMod = modifier
-        .clip(shape)
-        .background(containerColor)
-        .border(1.dp, borderColor, shape)
-        .let { if (onClick != null) it.clickable(onClick = onClick) else it }
-
-    Column(
-        modifier = baseMod.padding(contentPadding),
-        content = content
-    )
+    Surface(
+        modifier = modifier
+            .clip(shape)
+            .border(1.dp, borderColor, shape)
+            .let { if (onClick != null) it.clickable(onClick = onClick) else it },
+        shape = shape,
+        color = containerColor,
+        shadowElevation = if (palette.isLight) 1.5.dp else 0.dp
+    ) {
+        Column(
+            modifier = Modifier.padding(contentPadding),
+            content = content
+        )
+    }
 }
 
 /**
@@ -95,7 +99,7 @@ fun IconWell(
 }
 
 /**
- * Apple / Rivian-style pill segmented selector.
+ * OEM-style pill segmented selector matching the Frost-Pearl EV cockpit aesthetic.
  */
 @Composable
 fun <T> SegmentedPillRow(
@@ -105,15 +109,16 @@ fun <T> SegmentedPillRow(
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalJ5Palette.current
     Surface(
         modifier = modifier.fillMaxWidth(),
-        color = EvSurfaceElevated,
+        color = palette.headerPillTrack,
         shape = RoundedCornerShape(16.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .border(1.dp, EvBorderSubtle, RoundedCornerShape(16.dp))
+                .border(1.dp, palette.borderSubtle, RoundedCornerShape(16.dp))
                 .padding(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -125,9 +130,7 @@ fun <T> SegmentedPillRow(
                         .clip(RoundedCornerShape(12.dp))
                         .background(
                             if (selected) {
-                                Brush.horizontalGradient(
-                                    listOf(Color(0xFF1F324D), Color(0xFF284266))
-                                )
+                                Brush.horizontalGradient(listOf(palette.blue, palette.blueDark))
                             } else {
                                 Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
                             }
@@ -140,7 +143,7 @@ fun <T> SegmentedPillRow(
                         text = labelProvider(item),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (selected) Color.White else EvTextSecondary,
+                        color = if (selected) palette.activePillText else palette.textSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -226,10 +229,11 @@ fun SettingRowItem(
 
 @Composable
 fun SubtleDivider(modifier: Modifier = Modifier) {
+    val palette = LocalJ5Palette.current
     HorizontalDivider(
         modifier = modifier.padding(start = 66.dp, end = 16.dp),
         thickness = 0.8.dp,
-        color = Color.White.copy(alpha = 0.06f)
+        color = palette.divider
     )
 }
 
@@ -239,11 +243,12 @@ fun StatusPillBadge(
     dotColor: Color,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalJ5Palette.current
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(50))
-            .background(EvSurfaceHigh)
-            .border(1.dp, EvBorderSubtle, RoundedCornerShape(50))
+            .background(if (palette.isLight) palette.surface else palette.surfaceHigh)
+            .border(1.dp, palette.borderSubtle, RoundedCornerShape(50))
             .padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -257,7 +262,8 @@ fun StatusPillBadge(
         Text(
             text = text,
             style = MaterialTheme.typography.labelSmall,
-            color = EvTextPrimary,
+            fontWeight = FontWeight.SemiBold,
+            color = palette.textPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )

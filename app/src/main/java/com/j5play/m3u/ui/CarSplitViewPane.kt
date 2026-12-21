@@ -101,6 +101,7 @@ import com.j5play.m3u.data.SecondaryPaneMode
 import com.j5play.m3u.player.CarCommand
 import com.j5play.m3u.ui.components.ChannelLogoAvatar
 import com.j5play.m3u.ui.theme.EvAmber
+import com.j5play.m3u.ui.theme.EvBgDeep
 import com.j5play.m3u.ui.theme.EvBorderSubtle
 import com.j5play.m3u.ui.theme.EvCyan
 import com.j5play.m3u.ui.theme.EvEmerald
@@ -108,7 +109,9 @@ import com.j5play.m3u.ui.theme.EvRose
 import com.j5play.m3u.ui.theme.EvSurface
 import com.j5play.m3u.ui.theme.EvSurfaceElevated
 import com.j5play.m3u.ui.theme.EvSurfaceHigh
+import com.j5play.m3u.ui.theme.EvTextPrimary
 import com.j5play.m3u.ui.theme.EvTextSecondary
+import com.j5play.m3u.ui.theme.LocalJ5Palette
 import com.j5play.m3u.web.WebAdBlocker
 import java.io.ByteArrayInputStream
 import java.util.concurrent.atomic.AtomicBoolean
@@ -213,7 +216,7 @@ internal fun SecondarySplitPane(
 ) {
     Column(
         modifier = modifier
-            .background(Color(0xFF070B12))
+            .background(EvBgDeep)
     ) {
         SecondarySplitHeaderBar(
             secondaryMode = secondaryMode,
@@ -401,86 +404,94 @@ private fun SecondarySplitHeaderBar(
     onSwapPanes: () -> Unit,
     onCloseSplit: () -> Unit
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(Color(0xFF0C1322))
-            .padding(horizontal = 8.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        Surface(
-            modifier = Modifier.weight(1f),
-            color = Color(0xFF171F2E),
-            shape = RoundedCornerShape(18.dp)
+    val palette = LocalJ5Palette.current
+    Column(modifier = Modifier.fillMaxWidth().background(palette.headerBg)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Row(
+            Surface(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(2.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .weight(1f)
+                    .border(1.dp, palette.borderSubtle, RoundedCornerShape(18.dp)),
+                color = palette.headerPillTrack,
+                shape = RoundedCornerShape(18.dp)
             ) {
-                SecondaryPaneMode.entries.forEach { mode ->
-                    val selected = mode == secondaryMode
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(15.dp))
-                            .background(if (selected) Color(0xFF284266) else Color.Transparent)
-                            .clickable { onSelectMode(mode) }
-                            .padding(vertical = 6.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = mode.label,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (selected) Color.White else EvTextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SecondaryPaneMode.entries.forEach { mode ->
+                        val selected = mode == secondaryMode
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(15.dp))
+                                .background(if (selected) palette.activePillBg else Color.Transparent)
+                                .clickable { onSelectMode(mode) }
+                                .padding(vertical = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = mode.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) palette.activePillText else EvTextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            Surface(
+                modifier = Modifier
+                    .border(1.dp, palette.borderSubtle, RoundedCornerShape(14.dp))
+                    .clickable(onClick = onCycleRatio),
+                color = palette.headerPillTrack,
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Text(
+                    text = ratioLabel,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = EvCyan,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            Surface(
+                modifier = Modifier.border(1.dp, palette.borderSubtle, RoundedCornerShape(14.dp)),
+                color = palette.headerPillTrack,
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onSwapPanes, modifier = Modifier.size(32.dp)) {
+                        Icon(
+                            imageVector = if (isLandscapeSplit) Icons.Rounded.SwapHoriz else Icons.Rounded.SwapVert,
+                            contentDescription = "สลับตำแหน่ง 2 จอ",
+                            tint = palette.textPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    IconButton(onClick = onCloseSplit, modifier = Modifier.size(32.dp)) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "ปิดโหมด 2 จอ",
+                            tint = EvTextSecondary,
+                            modifier = Modifier.size(17.dp)
                         )
                     }
                 }
             }
         }
-
-        Surface(
-            modifier = Modifier.clickable(onClick = onCycleRatio),
-            color = Color(0xFF171F2E),
-            shape = RoundedCornerShape(14.dp)
-        ) {
-            Text(
-                text = ratioLabel,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                style = MaterialTheme.typography.labelSmall,
-                color = EvCyan,
-                fontWeight = FontWeight.Bold
-            )
-        }
-
-        Surface(
-            color = Color(0xFF171F2E),
-            shape = RoundedCornerShape(14.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onSwapPanes, modifier = Modifier.size(32.dp)) {
-                    Icon(
-                        imageVector = if (isLandscapeSplit) Icons.Rounded.SwapHoriz else Icons.Rounded.SwapVert,
-                        contentDescription = "สลับตำแหน่ง 2 จอ",
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-                IconButton(onClick = onCloseSplit, modifier = Modifier.size(32.dp)) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "ปิดโหมด 2 จอ",
-                        tint = EvTextSecondary,
-                        modifier = Modifier.size(17.dp)
-                    )
-                }
-            }
-        }
+        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(palette.divider))
     }
 }
 
@@ -501,22 +512,23 @@ private fun SecondaryWebToolbar(
     onToggleDesktop: () -> Unit,
     onTapAddressBar: () -> Unit
 ) {
+    val palette = LocalJ5Palette.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color(0xFF0F1624))
-            .padding(horizontal = 8.dp, vertical = 3.dp),
+            .background(palette.headerBg)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         IconButton(onClick = onBack, enabled = canGoBack, modifier = Modifier.size(32.dp)) {
-            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "กลับ", modifier = Modifier.size(17.dp))
+            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "กลับ", tint = if (canGoBack) palette.textPrimary else palette.textMuted, modifier = Modifier.size(17.dp))
         }
         IconButton(onClick = onForward, modifier = Modifier.size(32.dp)) {
-            Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "ถัดไป", modifier = Modifier.size(17.dp))
+            Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "ถัดไป", tint = palette.textPrimary, modifier = Modifier.size(17.dp))
         }
         IconButton(onClick = onReload, modifier = Modifier.size(32.dp)) {
-            Icon(Icons.Rounded.Refresh, contentDescription = "รีโหลด", modifier = Modifier.size(17.dp))
+            Icon(Icons.Rounded.Refresh, contentDescription = "รีโหลด", tint = palette.textPrimary, modifier = Modifier.size(17.dp))
         }
         IconButton(onClick = onToggleMute, modifier = Modifier.size(32.dp)) {
             Icon(
@@ -530,8 +542,9 @@ private fun SecondaryWebToolbar(
         Surface(
             modifier = Modifier
                 .weight(1f)
+                .border(1.dp, palette.borderSubtle, RoundedCornerShape(12.dp))
                 .clickable(onClick = onTapAddressBar),
-            color = Color(0xFF1A2438),
+            color = palette.headerPillTrack,
             shape = RoundedCornerShape(12.dp)
         ) {
             Row(
@@ -548,7 +561,7 @@ private fun SecondaryWebToolbar(
                 Text(
                     text = title.ifBlank { url },
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.White,
+                    color = palette.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -900,11 +913,12 @@ private fun SecondaryAppsHub(
         channels.filter { it.id in favoriteChannelIds }.take(6)
     }
 
+    val palette = LocalJ5Palette.current
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = 112.dp),
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF070B12)),
+            .background(EvBgDeep),
         contentPadding = PaddingValues(10.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -914,7 +928,7 @@ private fun SecondaryAppsHub(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable(onClick = onOpenEvChargers),
-                color = Color(0xFF10281F),
+                color = if (palette.isLight) palette.emeraldSoft else Color(0xFF10281F),
                 shape = RoundedCornerShape(14.dp)
             ) {
                 Row(
@@ -935,7 +949,7 @@ private fun SecondaryAppsHub(
                         Text(
                             text = "ค้นหาสถานีชาร์จ EV ใกล้ฉัน",
                             style = MaterialTheme.typography.labelLarge,
-                            color = Color.White,
+                            color = EvTextPrimary,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
@@ -961,6 +975,7 @@ private fun SecondaryAppsHub(
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .border(1.dp, palette.borderSubtle, RoundedCornerShape(14.dp))
                     .clickable { onOpenWebApp(app.url, app.title, app.desktop) },
                 colors = CardDefaults.cardColors(containerColor = EvSurface),
                 shape = RoundedCornerShape(14.dp)
@@ -976,8 +991,8 @@ private fun SecondaryAppsHub(
                         modifier = Modifier
                             .size(34.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(app.accent.copy(alpha = 0.18f))
-                            .border(1.dp, app.accent.copy(alpha = 0.45f), RoundedCornerShape(10.dp)),
+                            .background(app.accent.copy(alpha = 0.16f))
+                            .border(1.dp, app.accent.copy(alpha = 0.40f), RoundedCornerShape(10.dp)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -990,7 +1005,7 @@ private fun SecondaryAppsHub(
                     Text(
                         text = app.title,
                         style = MaterialTheme.typography.labelMedium,
-                        color = Color.White,
+                        color = EvTextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.Center
@@ -1013,8 +1028,9 @@ private fun SecondaryAppsHub(
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .border(1.dp, palette.borderSubtle, RoundedCornerShape(12.dp))
                         .clickable { onOpenWebApp(bm.url, bm.title, bm.desktopMode) },
-                    color = EvSurfaceElevated,
+                    color = EvSurface,
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Row(
@@ -1031,7 +1047,7 @@ private fun SecondaryAppsHub(
                         Text(
                             text = bm.title,
                             style = MaterialTheme.typography.labelMedium,
-                            color = Color.White,
+                            color = EvTextPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -1054,8 +1070,9 @@ private fun SecondaryAppsHub(
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .border(1.dp, palette.borderSubtle, RoundedCornerShape(12.dp))
                         .clickable { onPlayChannel(ch) },
-                    color = EvSurfaceElevated,
+                    color = EvSurface,
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Row(
@@ -1072,7 +1089,7 @@ private fun SecondaryAppsHub(
                         Text(
                             text = ch.name,
                             style = MaterialTheme.typography.labelMedium,
-                            color = Color.White,
+                            color = EvTextPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -1119,10 +1136,11 @@ private fun SecondaryM3uChannelPicker(
         }
     }
 
+    val palette = LocalJ5Palette.current
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF070B12))
+            .background(EvBgDeep)
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
@@ -1165,9 +1183,14 @@ private fun SecondaryM3uChannelPicker(
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .border(
+                            1.dp,
+                            if (isSelected) palette.borderHighlight else palette.borderSubtle,
+                            RoundedCornerShape(12.dp)
+                        )
                         .clickable { onPlayChannel(ch) },
                     colors = CardDefaults.cardColors(
-                        containerColor = if (isSelected) EvSurfaceHigh else EvSurface
+                        containerColor = if (isSelected) palette.activeTintBg else EvSurface
                     ),
                     shape = RoundedCornerShape(12.dp)
                 ) {
@@ -1188,7 +1211,7 @@ private fun SecondaryM3uChannelPicker(
                             Text(
                                 text = ch.name,
                                 style = MaterialTheme.typography.titleSmall,
-                                color = if (isSelected) EvCyan else Color.White,
+                                color = if (isSelected) EvCyan else EvTextPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )

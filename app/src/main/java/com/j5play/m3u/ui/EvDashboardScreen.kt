@@ -105,17 +105,14 @@ import com.j5play.m3u.ev.EvSpeedBandEfficiency
 import com.j5play.m3u.ev.EvTripRecord
 import com.j5play.m3u.ev.EvVehicleProfile
 import com.j5play.m3u.ev.LiveEvTripState
-import com.j5play.m3u.ui.theme.EvAmber
-import com.j5play.m3u.ui.theme.EvBgDeep
-import com.j5play.m3u.ui.theme.EvBorderSubtle
 import com.j5play.m3u.ui.theme.EvCyan
 import com.j5play.m3u.ui.theme.EvEmerald
-import com.j5play.m3u.ui.theme.EvRose
-import com.j5play.m3u.ui.theme.EvSurface
 import com.j5play.m3u.ui.theme.EvSurfaceElevated
 import com.j5play.m3u.ui.theme.EvTextMuted
 import com.j5play.m3u.ui.theme.EvTextPrimary
 import com.j5play.m3u.ui.theme.EvTextSecondary
+import com.j5play.m3u.ui.theme.J5Palette
+import com.j5play.m3u.ui.theme.LocalJ5Palette
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -143,47 +140,25 @@ private data class EvDashPalette(
     val trackBg: Color
 )
 
-private fun evDashPaletteFor(light: Boolean): EvDashPalette = if (light) {
-    EvDashPalette(
-        isLight = true,
-        bg = Color(0xFFEEF2F7),
-        card = Color(0xFFFFFFFF),
-        surfaceSoft = Color(0xFFF4F7FB),
-        surfaceControl = Color(0xFFE7EDF6),
-        border = Color(0xFFDCE3EE),
-        textPrimary = Color(0xFF0F172A),
-        textSecondary = Color(0xFF475569),
-        textMuted = Color(0xFF8A99AF),
-        blue = Color(0xFF2563EB),
-        blueDark = Color(0xFF1D4ED8),
-        gold = Color(0xFFD97706),
-        goldDark = Color(0xFFB45309),
-        emerald = Color(0xFF16A34A),
-        emeraldSoft = Color(0xFFE7F8EE),
-        rose = Color(0xFFE11D48),
-        trackBg = Color(0xFFE2E8F0)
-    )
-} else {
-    EvDashPalette(
-        isLight = false,
-        bg = EvBgDeep,
-        card = EvSurface,
-        surfaceSoft = EvSurfaceElevated,
-        surfaceControl = Color(0xFF1A273D),
-        border = EvBorderSubtle,
-        textPrimary = EvTextPrimary,
-        textSecondary = EvTextSecondary,
-        textMuted = EvTextMuted,
-        blue = EvCyan,
-        blueDark = Color(0xFF2563EB),
-        gold = EvAmber,
-        goldDark = Color(0xFFB45309),
-        emerald = EvEmerald,
-        emeraldSoft = Color(0x2610B981),
-        rose = EvRose,
-        trackBg = Color(0xFF1E2D45)
-    )
-}
+private fun evDashPaletteFrom(global: J5Palette): EvDashPalette = EvDashPalette(
+    isLight = global.isLight,
+    bg = global.bg,
+    card = global.surface,
+    surfaceSoft = global.surfaceElevated,
+    surfaceControl = global.surfaceHigh,
+    border = global.borderSubtle,
+    textPrimary = global.textPrimary,
+    textSecondary = global.textSecondary,
+    textMuted = global.textMuted,
+    blue = global.blue,
+    blueDark = global.blueDark,
+    gold = global.amber,
+    goldDark = global.amberDark,
+    emerald = global.emerald,
+    emeraldSoft = global.emeraldSoft,
+    rose = global.rose,
+    trackBg = global.trackBg
+)
 
 private val RESERVE_STEPS = listOf(10, 15, 20, 25, 30)
 
@@ -207,8 +182,9 @@ fun EvDashboardScreen(
     val charges by viewModel.evCharges.collectAsState()
     val liveTrip by viewModel.liveEvTrip.collectAsState()
 
-    val palette = remember(profile.lightDashboardTheme) {
-        evDashPaletteFor(profile.lightDashboardTheme)
+    val globalPalette = LocalJ5Palette.current
+    val palette = remember(globalPalette) {
+        evDashPaletteFrom(globalPalette)
     }
     val summary = remember(profile, trips, charges) {
         EvAnalyticsEngine.computeDashboardSummary(profile, trips, charges)
@@ -2646,7 +2622,7 @@ private fun EvHistoryListDialog(
                         modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = if (!showChargesTab) EvCyan else EvSurfaceElevated,
-                            contentColor = if (!showChargesTab) Color.Black else EvTextSecondary
+                            contentColor = if (!showChargesTab) Color.White else EvTextSecondary
                         )
                     ) {
                         Text("ทริป (${trips.size})", fontWeight = FontWeight.Bold)
@@ -2656,7 +2632,7 @@ private fun EvHistoryListDialog(
                         modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = if (showChargesTab) EvEmerald else EvSurfaceElevated,
-                            contentColor = if (showChargesTab) Color.Black else EvTextSecondary
+                            contentColor = if (showChargesTab) Color.White else EvTextSecondary
                         )
                     ) {
                         Text("การชาร์จ (${charges.size})", fontWeight = FontWeight.Bold)

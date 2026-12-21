@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import com.j5play.m3u.ui.theme.EvBlue
 import com.j5play.m3u.ui.theme.EvBorderSubtle
 import com.j5play.m3u.ui.theme.EvCyan
+import com.j5play.m3u.ui.theme.EvSurfaceElevated
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
@@ -244,7 +245,7 @@ fun ChannelLogoAvatar(
             modifier = Modifier
                 .size(size)
                 .clip(shape)
-                .background(Color(0xFF1E293B))
+                .background(EvSurfaceElevated)
                 .border(
                     width = 1.dp,
                     color = if (isActive) EvCyan.copy(alpha = 0.75f) else EvBorderSubtle,

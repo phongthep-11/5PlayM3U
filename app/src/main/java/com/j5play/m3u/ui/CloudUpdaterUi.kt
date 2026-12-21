@@ -48,6 +48,7 @@ import com.j5play.m3u.ui.theme.EvIndigo
 import com.j5play.m3u.ui.theme.EvRose
 import com.j5play.m3u.ui.theme.EvTextPrimary
 import com.j5play.m3u.ui.theme.EvTextSecondary
+import com.j5play.m3u.ui.theme.LocalJ5Palette
 import com.j5play.m3u.updater.AppUpdateManager
 import com.j5play.m3u.updater.ReleaseUpdateInfo
 import com.j5play.m3u.updater.UpdateUiState
@@ -59,6 +60,7 @@ fun CloudUpdateBanner(
     onOpenDetails: (ReleaseUpdateInfo) -> Unit,
     onInstallReady: (File) -> Unit
 ) {
+    val palette = LocalJ5Palette.current
     when (updateState) {
         is UpdateUiState.UpdateAvailable -> {
             Box(
@@ -67,9 +69,11 @@ fun CloudUpdateBanner(
                     .padding(horizontal = 16.dp, vertical = 6.dp)
                     .clip(RoundedCornerShape(18.dp))
                     .background(
-                        Brush.horizontalGradient(
-                            listOf(Color(0xFF0E2942), Color(0xFF1A2246))
-                        )
+                        if (palette.isLight) {
+                            Brush.horizontalGradient(listOf(Color(0xFFEFF6FF), Color(0xFFFFFFFF)))
+                        } else {
+                            Brush.horizontalGradient(listOf(Color(0xFF0E2942), Color(0xFF1A2246)))
+                        }
                     )
                     .border(1.dp, EvBorderHighlight, RoundedCornerShape(18.dp))
                     .padding(horizontal = 14.dp, vertical = 12.dp)
@@ -118,7 +122,7 @@ fun CloudUpdateBanner(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 6.dp)
                     .clip(RoundedCornerShape(18.dp))
-                    .background(Color(0xFF0E2238))
+                    .background(if (palette.isLight) Color(0xFFFFFFFF) else Color(0xFF0E2238))
                     .border(1.dp, EvBorderHighlight, RoundedCornerShape(18.dp))
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -156,8 +160,8 @@ fun CloudUpdateBanner(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 6.dp)
                     .clip(RoundedCornerShape(18.dp))
-                    .background(Color(0xFF0D2B22))
-                    .border(1.dp, EvEmerald.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
+                    .background(if (palette.isLight) palette.emeraldSoft else Color(0xFF0D2B22))
+                    .border(1.dp, EvEmerald.copy(alpha = 0.4f), RoundedCornerShape(18.dp))
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -181,7 +185,7 @@ fun CloudUpdateBanner(
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = EvEmerald)
                 ) {
-                    Text("ติดตั้ง", color = Color(0xFF032016))
+                    Text("ติดตั้ง", color = Color.White, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -254,16 +258,19 @@ fun CloudUpdaterCard(
     onInstallReady: (File) -> Unit,
     onOpenReleasesPage: (String) -> Unit
 ) {
+    val palette = LocalJ5Palette.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(22.dp))
             .background(
-                Brush.linearGradient(
-                    listOf(Color(0xFF102542), Color(0xFF161D38), Color(0xFF0E1626))
-                )
+                if (palette.isLight) {
+                    Brush.linearGradient(listOf(Color(0xFFFFFFFF), Color(0xFFF1F6FE)))
+                } else {
+                    Brush.linearGradient(listOf(Color(0xFF102542), Color(0xFF161D38), Color(0xFF0E1626)))
+                }
             )
-            .border(1.dp, EvBorderHighlight, RoundedCornerShape(22.dp))
+            .border(1.dp, if (palette.isLight) palette.borderSubtle else EvBorderHighlight, RoundedCornerShape(22.dp))
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -366,7 +373,7 @@ fun CloudUpdaterCard(
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = EvEmerald)
                 ) {
-                    Text("ติดตั้งอัปเดต ${updateState.info.tagName}", color = Color(0xFF032016))
+                    Text("ติดตั้งอัปเดต ${updateState.info.tagName}", color = Color.White, fontWeight = FontWeight.Bold)
                 }
             }
 

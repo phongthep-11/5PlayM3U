@@ -61,6 +61,7 @@ import androidx.compose.material.icons.rounded.Gamepad
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Map
@@ -167,6 +168,7 @@ import com.j5play.m3u.ui.theme.EvSurfaceHigh
 import com.j5play.m3u.ui.theme.EvTextMuted
 import com.j5play.m3u.ui.theme.EvTextPrimary
 import com.j5play.m3u.ui.theme.EvTextSecondary
+import com.j5play.m3u.ui.theme.LocalJ5Palette
 import com.j5play.m3u.updater.ReleaseUpdateInfo
 import com.j5play.m3u.updater.UpdateUiState
 import com.j5play.m3u.voice.VoiceAction
@@ -233,6 +235,7 @@ fun J5AppScreen(
     val recentChannelIds by viewModel.recentChannelIds.collectAsState()
     val localVideos by viewModel.localVideos.collectAsState()
     val settings by viewModel.settings.collectAsState()
+    val evProfile by viewModel.evProfile.collectAsState()
     val carState by viewModel.carState.collectAsState()
     val isBusy by viewModel.isBusy.collectAsState()
     val previewTarget by viewModel.previewTarget.collectAsState()
@@ -345,16 +348,17 @@ fun J5AppScreen(
         containerColor = EvBgDeep,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
+            val palette = LocalJ5Palette.current
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(EvBgDeep)
+                    .background(palette.headerBg)
                     .statusBarsPadding()
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                        .padding(horizontal = 16.dp, vertical = 11.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -364,7 +368,7 @@ fun J5AppScreen(
                                 .size(36.dp)
                                 .clip(RoundedCornerShape(11.dp))
                                 .background(
-                                    Brush.linearGradient(listOf(EvCyan, EvIndigo))
+                                    Brush.linearGradient(listOf(palette.blue, palette.indigo))
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
@@ -383,17 +387,38 @@ fun J5AppScreen(
                                 color = EvTextPrimary
                             )
                             Text(
-                                text = "Car Browser & IPTV",
+                                text = "Car Browser & EV Cockpit",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = EvTextMuted
                             )
                         }
                     }
 
-                    StatusPillBadge(
-                        text = if (carState.isCarConnected) "เชื่อมต่อจอรถแล้ว" else "พร้อมขึ้นจอรถ",
-                        dotColor = if (carState.isCarConnected) EvEmerald else EvCyan
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(palette.surfaceHigh)
+                                .border(1.dp, palette.borderSubtle, RoundedCornerShape(50))
+                                .clickable { viewModel.toggleEvDashboardLightTheme() }
+                                .padding(horizontal = 9.dp, vertical = 5.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (evProfile.lightDashboardTheme) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
+                                contentDescription = "สลับโหมดสี",
+                                tint = palette.textPrimary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        StatusPillBadge(
+                            text = if (carState.isCarConnected) "เชื่อมต่อจอรถแล้ว" else "พร้อมขึ้นจอรถ",
+                            dotColor = if (carState.isCarConnected) EvEmerald else EvCyan
+                        )
+                    }
                 }
 
                 if (isBusy) {
@@ -402,6 +427,13 @@ fun J5AppScreen(
                             .fillMaxWidth()
                             .height(2.dp),
                         color = EvCyan
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(palette.divider)
                     )
                 }
             }
@@ -543,9 +575,15 @@ fun J5AppScreen(
 
                     AppTab.SETTINGS -> SettingsTab(
                         settings = settings,
+                        lightThemeEnabled = evProfile.lightDashboardTheme,
                         carState = carState,
                         sleepTimerRemainingSec = sleepTimerRemainingSec,
                         updateState = updateState,
+                        onToggleLightTheme = { enabled ->
+                            if (enabled != evProfile.lightDashboardTheme) {
+                                viewModel.toggleEvDashboardLightTheme()
+                            }
+                        },
                         onCheckUpdate = { viewModel.checkForCloudUpdate(silent = false) },
                         onDownloadUpdate = { viewModel.downloadAndInstallUpdate(it) },
                         onInstallReady = { viewModel.installUpdateFile(it) },
@@ -580,48 +618,55 @@ private fun FloatingGlassBottomBar(
     selectedTab: AppTab,
     onSelect: (AppTab) -> Unit
 ) {
+    val palette = LocalJ5Palette.current
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .background(EvBgDeep)
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .padding(horizontal = 14.dp, vertical = 9.dp)
     ) {
-        Row(
+        Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(26.dp))
-                .background(EvSurfaceElevated.copy(alpha = 0.96f))
-                .border(1.dp, EvBorderSubtle, RoundedCornerShape(26.dp))
-                .padding(horizontal = 6.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .border(1.dp, palette.borderSubtle, RoundedCornerShape(24.dp)),
+            shape = RoundedCornerShape(24.dp),
+            color = palette.surface,
+            shadowElevation = if (palette.isLight) 4.dp else 0.dp
         ) {
-            AppTab.entries.forEach { tab ->
-                val selected = tab == selectedTab
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(if (selected) Color(0xFF1A2D48) else Color.Transparent)
-                        .clickable { onSelect(tab) }
-                        .padding(vertical = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Icon(
-                        imageVector = tab.icon,
-                        contentDescription = tab.label,
-                        tint = if (selected) EvCyan else EvTextMuted,
-                        modifier = Modifier.size(21.dp)
-                    )
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        text = tab.label,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (selected) EvTextPrimary else EvTextMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AppTab.entries.forEach { tab ->
+                    val selected = tab == selectedTab
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(if (selected) palette.activeTintBg else Color.Transparent)
+                            .clickable { onSelect(tab) }
+                            .padding(vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(
+                            imageVector = tab.icon,
+                            contentDescription = tab.label,
+                            tint = if (selected) palette.accent else palette.textMuted,
+                            modifier = Modifier.size(21.dp)
+                        )
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = tab.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) palette.accent else palette.textMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }
@@ -677,83 +722,100 @@ private fun HomeTab(
     ) {
         // Hero Flagship Car Browser Launcher Card
         item {
-            Box(
+            val palette = LocalJ5Palette.current
+            Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(
-                        Brush.linearGradient(
-                            listOf(Color(0xFF0F294A), Color(0xFF1A224B), Color(0xFF0C1526))
-                        )
+                    .clip(RoundedCornerShape(22.dp))
+                    .border(
+                        1.dp,
+                        if (palette.isLight) palette.borderHighlight else EvBorderHighlight,
+                        RoundedCornerShape(22.dp)
                     )
-                    .border(1.dp, EvBorderHighlight, RoundedCornerShape(24.dp))
-                    .clickable { onLaunchCarBrowser(CarHubTab.SERVICES) }
-                    .padding(18.dp)
+                    .clickable { onLaunchCarBrowser(CarHubTab.SERVICES) },
+                shape = RoundedCornerShape(22.dp),
+                color = Color.Transparent,
+                shadowElevation = if (palette.isLight) 2.dp else 0.dp
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            if (palette.isLight) {
+                                Brush.linearGradient(listOf(Color(0xFFFFFFFF), Color(0xFFEFF6FF), Color(0xFFE6F0FE)))
+                            } else {
+                                Brush.linearGradient(listOf(Color(0xFF0F294A), Color(0xFF1A224B), Color(0xFF0C1526)))
+                            }
+                        )
+                        .padding(18.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "Car Browser",
-                                style = MaterialTheme.typography.headlineSmall,
-                                color = Color.White
-                            )
-                            if (adBlockEnabled) {
-                                Spacer(Modifier.width(8.dp))
-                                Surface(
-                                    color = EvEmerald.copy(alpha = 0.16f),
-                                    shape = RoundedCornerShape(8.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = "Car Browser",
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    color = palette.textPrimary
+                                )
+                                if (adBlockEnabled) {
+                                    Spacer(Modifier.width(8.dp))
+                                    Surface(
+                                        color = palette.emeraldSoft,
+                                        shape = RoundedCornerShape(8.dp)
                                     ) {
-                                        Icon(
-                                            Icons.Rounded.Shield,
-                                            contentDescription = null,
-                                            tint = EvEmerald,
-                                            modifier = Modifier.size(12.dp)
-                                        )
-                                        Spacer(Modifier.width(3.dp))
-                                        Text(
-                                            text = if (blockedAdsCount > 0) "AdBlock $blockedAdsCount" else "AdBlock",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = EvEmerald
-                                        )
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.Shield,
+                                                contentDescription = null,
+                                                tint = EvEmerald,
+                                                modifier = Modifier.size(12.dp)
+                                            )
+                                            Spacer(Modifier.width(3.dp))
+                                            Text(
+                                                text = if (blockedAdsCount > 0) "AdBlock $blockedAdsCount" else "AdBlock",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = EvEmerald,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
                                     }
                                 }
                             }
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "YouTube • ทีวี M3U ($channelCount ช่อง) • วิดีโอ ($localVideoCount)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.textSecondary
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                text = "แตะเพื่อเปิดโหมดเต็มจอสำหรับรถ →",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = palette.accent,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "YouTube • ทีวี M3U ($channelCount ช่อง) • วิดีโอ ($localVideoCount)",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFFCBD5E1)
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            text = "แตะเพื่อเปิดโหมดเต็มจอสำหรับรถ →",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = EvCyan
-                        )
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(52.dp)
-                            .clip(CircleShape)
-                            .background(Brush.linearGradient(listOf(EvCyan, EvIndigo))),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Fullscreen,
-                            contentDescription = "เปิด Car Browser",
-                            tint = Color.White,
-                            modifier = Modifier.size(26.dp)
-                        )
+                        Spacer(Modifier.width(12.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(52.dp)
+                                .clip(CircleShape)
+                                .background(Brush.linearGradient(listOf(palette.blue, palette.indigo))),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Fullscreen,
+                                contentDescription = "เปิด Car Browser",
+                                tint = Color.White,
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -792,7 +854,7 @@ private fun HomeTab(
                                         Icon(
                                             Icons.AutoMirrored.Rounded.ArrowForward,
                                             contentDescription = "เปิด",
-                                            tint = Color(0xFF041D2E),
+                                            tint = Color.White,
                                             modifier = Modifier.size(18.dp)
                                         )
                                     }
@@ -801,10 +863,10 @@ private fun HomeTab(
                         }
                     },
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = EvCyan.copy(alpha = 0.6f),
+                        focusedBorderColor = EvCyan.copy(alpha = 0.7f),
                         unfocusedBorderColor = EvBorderSubtle,
-                        focusedContainerColor = EvBgDeep,
-                        unfocusedContainerColor = EvBgDeep
+                        focusedContainerColor = EvSurfaceElevated,
+                        unfocusedContainerColor = EvSurfaceElevated
                     ),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(
@@ -904,7 +966,7 @@ private fun HomeTab(
                                                 .height(3.dp)
                                                 .clip(RoundedCornerShape(50)),
                                             color = EvAmber,
-                                            trackColor = Color.White.copy(alpha = 0.10f)
+                                            trackColor = LocalJ5Palette.current.trackBg
                                         )
                                     }
                                 }
@@ -932,44 +994,60 @@ private fun HomeTab(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         rowItems.forEach { portal ->
-                            Column(
+                            val palette = LocalJ5Palette.current
+                            Surface(
                                 modifier = Modifier
                                     .weight(1f)
                                     .clip(RoundedCornerShape(18.dp))
-                                    .background(
-                                        Brush.verticalGradient(
-                                            listOf(portal.tint.copy(alpha = 0.16f), EvSurface)
-                                        )
+                                    .border(
+                                        1.dp,
+                                        if (palette.isLight) palette.borderSubtle else portal.tint.copy(alpha = 0.24f),
+                                        RoundedCornerShape(18.dp)
                                     )
-                                    .border(1.dp, portal.tint.copy(alpha = 0.22f), RoundedCornerShape(18.dp))
                                     .clickable {
                                         onOpenPortal(portal.url, portal.title, portal.desktop || desktopMode)
-                                    }
-                                    .padding(vertical = 12.dp, horizontal = 6.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
+                                    },
+                                shape = RoundedCornerShape(18.dp),
+                                color = if (palette.isLight) palette.surface else EvSurface,
+                                shadowElevation = if (palette.isLight) 1.5.dp else 0.dp
                             ) {
-                                Box(
+                                Column(
                                     modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(CircleShape)
-                                        .background(portal.tint),
-                                    contentAlignment = Alignment.Center
+                                        .fillMaxWidth()
+                                        .background(
+                                            if (palette.isLight) {
+                                                Brush.verticalGradient(listOf(portal.tint.copy(alpha = 0.08f), palette.surface))
+                                            } else {
+                                                Brush.verticalGradient(listOf(portal.tint.copy(alpha = 0.16f), EvSurface))
+                                            }
+                                        )
+                                        .padding(vertical = 12.dp, horizontal = 6.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
-                                    Icon(
-                                        imageVector = portal.icon,
-                                        contentDescription = portal.title,
-                                        tint = Color.Black,
-                                        modifier = Modifier.size(19.dp)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(CircleShape)
+                                            .background(portal.tint),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = portal.icon,
+                                            contentDescription = portal.title,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(19.dp)
+                                        )
+                                    }
+                                    Spacer(Modifier.height(7.dp))
+                                    Text(
+                                        text = portal.title,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = EvTextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                Spacer(Modifier.height(7.dp))
-                                Text(
-                                    text = portal.title,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = EvTextPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
                             }
                         }
                     }
@@ -1354,8 +1432,9 @@ private fun MediaLibraryTab(
                 items(filteredChannels, key = { "${selectedGroup ?: "all"}-${it.id}" }) { ch ->
                     val isActive = ch.id == activeChannelId
                     val isFav = ch.id in favoriteChannelIds
+                    val palette = LocalJ5Palette.current
                     GlassCard(
-                        containerColor = if (isActive) Color(0xFF10283E) else EvSurface,
+                        containerColor = if (isActive) palette.activeTintBg else EvSurface,
                         borderColor = if (isActive) EvBorderHighlight else EvBorderSubtle,
                         contentPadding = 12.dp,
                         cornerRadius = 16.dp,
@@ -1572,16 +1651,28 @@ private fun CarRemoteTab(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // Now Playing Hero Deck
-        Box(
+        val palette = LocalJ5Palette.current
+        Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .background(
-                    Brush.verticalGradient(listOf(Color(0xFF13223D), EvSurface))
-                )
-                .border(1.dp, EvBorderHighlight, RoundedCornerShape(24.dp))
-                .padding(20.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .border(1.dp, if (palette.isLight) palette.borderSubtle else EvBorderHighlight, RoundedCornerShape(22.dp)),
+            shape = RoundedCornerShape(22.dp),
+            color = Color.Transparent,
+            shadowElevation = if (palette.isLight) 2.dp else 0.dp
         ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        if (palette.isLight) {
+                            Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFF3F7FD)))
+                        } else {
+                            Brush.verticalGradient(listOf(Color(0xFF13223D), EvSurface))
+                        }
+                    )
+                    .padding(20.dp)
+            ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -1685,6 +1776,7 @@ private fun CarRemoteTab(
                         )
                     }
                 }
+            }
             }
         }
 
@@ -1861,9 +1953,11 @@ private fun RemoteQuickCell(
 @Composable
 private fun SettingsTab(
     settings: AppSettings,
+    lightThemeEnabled: Boolean,
     carState: CarRuntimeState,
     sleepTimerRemainingSec: Long,
     updateState: UpdateUiState,
+    onToggleLightTheme: (Boolean) -> Unit,
     onCheckUpdate: () -> Unit,
     onDownloadUpdate: (ReleaseUpdateInfo) -> Unit,
     onInstallReady: (java.io.File) -> Unit,
@@ -1984,8 +2078,37 @@ private fun SettingsTab(
         )
 
         // 2. Car Display Scale & Browser Appearance
-        SectionHeader(title = "หน้าจอรถยนต์")
+        SectionHeader(title = "หน้าจอรถยนต์และธีมแอป")
         GlassCard(contentPadding = 16.dp, cornerRadius = 22.dp) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconWell(
+                    icon = if (lightThemeEnabled) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                    tint = if (lightThemeEnabled) EvAmber else EvCyan,
+                    size = 34.dp,
+                    iconSize = 18.dp
+                )
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text(
+                        text = "ธีมหน้าตาแอปทั้งระบบ (OEM UI Theme)",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = EvTextPrimary
+                    )
+                    Text(
+                        text = "โทนขาวมุกสว่างแบบจอรถ EV แท้ หรือโหมดมืดสำหรับขับกลางคืน",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = EvTextSecondary
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            SegmentedPillRow(
+                items = listOf(true, false),
+                selectedItem = lightThemeEnabled,
+                labelProvider = { isLight -> if (isLight) "ขาวมุก OEM (สว่าง)" else "ดำมืด (Obsidian)" },
+                onSelect = onToggleLightTheme
+            )
+            Spacer(Modifier.height(16.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconWell(icon = Icons.Rounded.TextFields, tint = EvCyan, size = 34.dp, iconSize = 18.dp)
                 Spacer(Modifier.width(12.dp))

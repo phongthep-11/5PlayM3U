@@ -66,6 +66,7 @@ import com.j5play.m3u.ui.theme.EvRose
 import com.j5play.m3u.ui.theme.EvSurface
 import com.j5play.m3u.ui.theme.EvTextPrimary
 import com.j5play.m3u.ui.theme.EvTextSecondary
+import com.j5play.m3u.ui.theme.LocalJ5Palette
 
 private val quickSampleVoiceCommands = listOf(
     "เปิด YouTube",
@@ -294,10 +295,11 @@ fun VoiceAssistantOverlay(
         label = "voicePulse"
     )
 
+    val palette = LocalJ5Palette.current
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xCC04070D))
+            .background(palette.overlayScrim)
             .clickable { controller.dismiss() }
             .padding(20.dp),
         contentAlignment = Alignment.Center
@@ -308,11 +310,13 @@ fun VoiceAssistantOverlay(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(26.dp))
                 .background(
-                    Brush.verticalGradient(
-                        listOf(Color(0xFF13223A), EvSurface)
-                    )
+                    if (palette.isLight) {
+                        Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFF4F7FB)))
+                    } else {
+                        Brush.verticalGradient(listOf(Color(0xFF13223A), EvSurface))
+                    }
                 )
-                .border(1.dp, EvBorderHighlight, RoundedCornerShape(26.dp))
+                .border(1.dp, if (palette.isLight) palette.borderSubtle else EvBorderHighlight, RoundedCornerShape(26.dp))
                 .clickable(enabled = false) {}
                 .padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -362,6 +366,8 @@ fun VoiceAssistantOverlay(
                         .background(
                             if (controller.isListening) {
                                 Brush.linearGradient(listOf(EvCyan, EvIndigo))
+                            } else if (palette.isLight) {
+                                Brush.linearGradient(listOf(palette.surfaceHigh, palette.borderSubtle))
                             } else {
                                 Brush.linearGradient(listOf(Color(0xFF28354B), Color(0xFF1D283B)))
                             }

@@ -15,6 +15,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -162,11 +163,14 @@ class MainActivity : ComponentActivity() {
         handleIncomingViewIntent(intent)
 
         setContent {
-            LaunchedEffect(isTheaterMode) {
-                updateSystemBars(hideBars = isTheaterMode)
+            val evProfile by viewModel.evProfile.collectAsState()
+            val useLightTheme = evProfile.lightDashboardTheme
+
+            LaunchedEffect(isTheaterMode, useLightTheme) {
+                updateSystemBars(hideBars = isTheaterMode, lightTheme = useLightTheme)
             }
 
-            J5PlayTheme {
+            J5PlayTheme(lightTheme = useLightTheme) {
                 if (isTheaterMode) {
                     CarTheaterScreen(
                         viewModel = viewModel,
@@ -248,8 +252,10 @@ class MainActivity : ComponentActivity() {
         incoming.action = Intent.ACTION_MAIN
     }
 
-    private fun updateSystemBars(hideBars: Boolean) {
+    private fun updateSystemBars(hideBars: Boolean, lightTheme: Boolean) {
         val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.isAppearanceLightStatusBars = lightTheme
+        controller.isAppearanceLightNavigationBars = lightTheme
         if (hideBars) {
             controller.systemBarsBehavior =
                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
