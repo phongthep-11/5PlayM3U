@@ -41,7 +41,8 @@ data class EvVehicleProfile(
     val reservePercent: Int = 20,
     val electricityRateBahtPerKwh: Double = 4.5,
     val currentSocPercent: Int = 80,
-    val baselineKmPerPercent: Double = 4.0
+    val baselineKmPerPercent: Double = 4.0,
+    val lightDashboardTheme: Boolean = true
 )
 
 data class EvTripRecord(
@@ -116,7 +117,15 @@ data class EvRangeEstimate(
 data class EvDailyDistancePoint(
     val dayLabel: String,
     val distanceKm: Double,
+    val kmPerPercent: Double?,
+    val ecoScore: Int?,
     val isToday: Boolean
+)
+
+data class EvSpeedZoneShare(
+    val label: String,
+    val sharePercent: Int,
+    val minutes: Int
 )
 
 data class EvSpeedBandEfficiency(
@@ -148,8 +157,11 @@ data class EvDashboardSummary(
     val ecoGradeLabel: String,
     val totalHardBrakes7d: Int,
     val totalHardAccels7d: Int,
+    val todayMaxSpeedKmh: Double,
+    val drivingDaysIn7d: Int,
     val daily7dPoints: List<EvDailyDistancePoint>,
     val totalDistance7dKm: Double,
     val speedBandMetrics: List<EvSpeedBandEfficiency>,
+    val speedZoneShares: List<EvSpeedZoneShare>,
     val latestCharge: EvChargeRecord?
 )

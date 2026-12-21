@@ -1113,7 +1113,8 @@ class AppRepository(context: Context) {
                 reservePercent = obj.optInt("reservePercent", 20).coerceIn(0, 40),
                 electricityRateBahtPerKwh = obj.optDouble("electricityRateBahtPerKwh", 4.5).coerceIn(0.5, 25.0),
                 currentSocPercent = obj.optInt("currentSocPercent", 80).coerceIn(0, 100),
-                baselineKmPerPercent = obj.optDouble("baselineKmPerPercent", 4.0).coerceIn(1.5, 8.0)
+                baselineKmPerPercent = obj.optDouble("baselineKmPerPercent", 4.0).coerceIn(1.5, 8.0),
+                lightDashboardTheme = obj.optBoolean("lightDashboardTheme", true)
             )
         } catch (_: Exception) {
             EvVehicleProfile()
@@ -1128,6 +1129,7 @@ class AppRepository(context: Context) {
             put("electricityRateBahtPerKwh", p.electricityRateBahtPerKwh)
             put("currentSocPercent", p.currentSocPercent)
             put("baselineKmPerPercent", p.baselineKmPerPercent)
+            put("lightDashboardTheme", p.lightDashboardTheme)
         }
         writeTextAtomic(evProfileFile, obj.toString())
     }

@@ -179,15 +179,27 @@ object EvAnalyticsEngine {
         val daily7d = (6 downTo 0).map { daysAgo ->
             val dayStart = startOfToday - (daysAgo.toLong() * DAY_MS)
             val dayEnd = dayStart + DAY_MS
-            val km = trips.filter { it.endedAtMillis in dayStart until dayEnd }.sumOf { it.distanceKm }
+            val dayTrips = trips.filter { it.endedAtMillis in dayStart until dayEnd }
+            val km = dayTrips.sumOf { it.distanceKm }
+            val dayEff = computeWeightedKmPerPct(dayTrips)
+            val dayEco = if (dayTrips.isNotEmpty()) {
+                dayTrips.map { it.ecoScore }.average().roundToInt().coerceIn(40, 100)
+            } else {
+                null
+            }
             EvDailyDistancePoint(
                 dayLabel = thaiDayShort(dayStart),
                 distanceKm = km,
+                kmPerPercent = dayEff,
+                ecoScore = dayEco,
                 isToday = daysAgo == 0
             )
         }
 
         val speedBandMetrics = computeSpeedBandMetrics(trips7d, trips30d)
+        val speedZoneShares = computeSpeedZoneShares(trips30d)
+        val todayMaxSpeed = todayTrips.maxOfOrNull { it.maxSpeedKmh } ?: 0.0
+        val drivingDays7d = daily7d.count { it.distanceKm >= 0.2 }
 
         return EvDashboardSummary(
             range = range,
@@ -204,10 +216,49 @@ object EvAnalyticsEngine {
             ecoGradeLabel = ecoGradeLabel(ecoScore),
             totalHardBrakes7d = trips7d.sumOf { it.hardBrakeCount },
             totalHardAccels7d = trips7d.sumOf { it.hardAccelCount },
+            todayMaxSpeedKmh = todayMaxSpeed,
+            drivingDaysIn7d = drivingDays7d,
             daily7dPoints = daily7d,
             totalDistance7dKm = daily7d.sumOf { it.distanceKm },
             speedBandMetrics = speedBandMetrics,
+            speedZoneShares = speedZoneShares,
             latestCharge = charges.maxByOrNull { it.timestampMillis }
+        )
+    }
+
+    private fun computeSpeedZoneShares(trips: List<EvTripRecord>): List<EvSpeedZoneShare> {
+        fun secFor(vararg bands: EvSpeedBand): Long {
+            val keys = bands.map { it.key }.toSet()
+            return trips.sumOf { trip ->
+                if (trip.speedBandSeconds.isNotEmpty()) {
+                    keys.sumOf { trip.speedBandSeconds[it] ?: 0L }
+                } else if (EvSpeedBand.forSpeedKmh(trip.avgSpeedKmh) in bands) {
+                    trip.durationSeconds
+                } else {
+                    0L
+                }
+            }
+        }
+
+        val zone0 = secFor(EvSpeedBand.BAND_0_30)
+        val zone1 = secFor(EvSpeedBand.BAND_30_45, EvSpeedBand.BAND_45_55)
+        val zone2 = secFor(EvSpeedBand.BAND_55_65, EvSpeedBand.BAND_65_75, EvSpeedBand.BAND_75_85)
+        val zone3 = secFor(EvSpeedBand.BAND_85_95)
+        val zone4 = secFor(EvSpeedBand.BAND_95_PLUS)
+        val total = (zone0 + zone1 + zone2 + zone3 + zone4).coerceAtLeast(1L)
+
+        fun toShare(label: String, sec: Long): EvSpeedZoneShare {
+            val pct = if (sec <= 0L) 0 else ((sec.toDouble() / total.toDouble()) * 100.0).roundToInt().coerceIn(0, 100)
+            val mins = (sec / 60L).toInt()
+            return EvSpeedZoneShare(label = label, sharePercent = pct, minutes = mins)
+        }
+
+        return listOf(
+            toShare("จอด/รถติด 0-30", zone0),
+            toShare("ในเมือง 30-55", zone1),
+            toShare("ทางหลัก 55-85", zone2),
+            toShare("เร็ว 85-95", zone3),
+            toShare("ทางด่วน 95+", zone4)
         )
     }
 

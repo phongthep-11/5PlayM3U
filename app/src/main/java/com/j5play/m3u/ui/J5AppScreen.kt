@@ -496,7 +496,14 @@ fun J5AppScreen(
                             viewModel.updateSecondaryPaneMode(com.j5play.m3u.data.SecondaryPaneMode.WEB2)
                             viewModel.updateSplitScreenEnabled(true)
                             onEnterTheaterMode(CarHubTab.BROWSER)
-                        }
+                        },
+                        onOpenQuickUrl = { url, title, desktop ->
+                            viewModel.sendUrlToCar(url, desktop || settings.defaultDesktopMode, title)
+                            onEnterTheaterMode(CarHubTab.BROWSER)
+                        },
+                        onOpenM3uLibrary = { onEnterTheaterMode(CarHubTab.VIDEO_LIBRARY) },
+                        onStartVoiceCommand = { voiceController.startVoiceCommand() },
+                        onOpenPassengerCast = { showPassengerCastDialog = true }
                     )
 
                     AppTab.REMOTE -> CarRemoteTab(

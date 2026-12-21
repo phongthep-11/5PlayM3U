@@ -861,6 +861,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         notify("ตั้งแบตสำรองเป็น $clamped% แล้ว")
     }
 
+    fun toggleEvDashboardLightTheme() {
+        val next = !evProfile.value.lightDashboardTheme
+        repository.updateEvProfile { it.copy(lightDashboardTheme = next) }
+    }
+
     fun updateEvVehicleSettings(
         vehicleName: String,
         batteryCapacityKwh: Double,

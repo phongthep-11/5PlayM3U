@@ -80,6 +80,7 @@ class EvAnalyticsEngineTest {
             startSocPercent = 90,
             endSocPercent = 80,
             avgSpeedKmh = 50.0,
+            maxSpeedKmh = 78.0,
             durationSeconds = 2600L,
             hardBrakeCount = 1,
             hardAccelCount = 2,
@@ -96,12 +97,21 @@ class EvAnalyticsEngineTest {
             nowMillis = now
         )
 
+        assertTrue(defaultProfile.lightDashboardTheme)
         assertEquals(7, summary.daily7dPoints.size)
+        assertEquals(1, summary.drivingDaysIn7d)
         assertEquals(36.0, summary.todayDistanceKm, 0.01)
+        assertEquals(78.0, summary.todayMaxSpeedKmh, 0.01)
         assertEquals(10, summary.todaySocUsedPercent)
         assertEquals(90, summary.avgEcoScore)
         assertEquals(1, summary.totalHardBrakes7d)
         assertEquals(2, summary.totalHardAccels7d)
+        val todayPoint = summary.daily7dPoints.last()
+        assertTrue(todayPoint.isToday)
+        assertEquals(3.6, todayPoint.kmPerPercent!!, 0.01)
+        assertEquals(90, todayPoint.ecoScore)
+        assertEquals(5, summary.speedZoneShares.size)
+        assertTrue(summary.speedZoneShares.any { it.sharePercent > 0 && it.minutes > 0 })
         // 7d = 3.6 km/%, 30d = 66/20 = 3.3 km/% -> positive improvement (~+9.1%)
         assertNotNull(summary.efficiencyDeltaPercent)
         assertTrue(summary.efficiencyDeltaPercent!! > 5.0)

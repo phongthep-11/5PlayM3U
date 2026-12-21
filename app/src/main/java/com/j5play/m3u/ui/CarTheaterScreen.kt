@@ -352,6 +352,7 @@ private data class PrimaryPaneProps(
     val onEnterFullscreen: () -> Unit,
     val onOpenEvChargers: () -> Unit,
     val onOpenPassengerCast: () -> Unit,
+    val onStartVoiceCommand: () -> Unit,
     val passengerCastRunning: Boolean,
     val onOpenAddBookmark: () -> Unit,
     val onBlockedRedirect: (String) -> Unit,
@@ -932,7 +933,14 @@ fun CarTheaterScreen(
                     EvDashboardScreen(
                         viewModel = viewModel,
                         onRequestLocationPermission = p.onRequestLocationPermission,
-                        onOpenEvChargersMap = p.onOpenEvChargers
+                        onOpenEvChargersMap = p.onOpenEvChargers,
+                        onOpenQuickUrl = { url, title, desktop ->
+                            viewModel.sendUrlToCar(url, desktop || p.settings.defaultDesktopMode, title)
+                            p.onSelectTab(CarHubTab.BROWSER)
+                        },
+                        onOpenM3uLibrary = { p.onSelectTab(CarHubTab.VIDEO_LIBRARY) },
+                        onStartVoiceCommand = p.onStartVoiceCommand,
+                        onOpenPassengerCast = p.onOpenPassengerCast
                     )
                 }
 
@@ -1104,6 +1112,7 @@ fun CarTheaterScreen(
         onEnterFullscreen = { immersiveFullscreen = true },
         onOpenEvChargers = openEvChargersInSplitAction,
         onOpenPassengerCast = { showPassengerCastDialog = true },
+        onStartVoiceCommand = { voiceController.startVoiceCommand() },
         passengerCastRunning = passengerCastState.isRunning,
         onOpenAddBookmark = { showAddBookmarkDialog = true },
         onBlockedRedirect = { blocked -> blockedRedirectUrl = blocked },
